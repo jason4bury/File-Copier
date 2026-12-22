@@ -1,0 +1,22 @@
+{
+  "AppName": "File Copier",
+  "EntryScript": "src\\File-Copier.ps1",
+  "Icon": "assets\\File-Copier.ico",
+  "Side": "Home",
+  "Description": "PowerShell/WPF tool for copying the files in a text list of Copy commands, with progress bars",
+  "RequireAdmin": false,
+  "Release": {
+    "Files": {
+      "File-Copier.ps1": "src\\File-Copier.ps1",
+      "CopyEngine.cs": "src\\CopyEngine.cs",
+      "New-FileCopierShortcut.ps1": "src\\New-FileCopierShortcut.ps1",
+      "File Copier.cmd": "release\\File Copier.cmd",
+      "assets\\File-Copier.ico": "assets\\File-Copier.ico",
+      "assets\\File-Copier.png": "assets\\File-Copier.png",
+      "README.md": "README.md",
+      "CHANGELOG.md": "CHANGELOG.md",
+      "LICENSE": "LICENSE"
+    },
+    "Shortcut": "New-FileCopierShortcut.ps1"
+  }
+}
