@@ -26,7 +26,7 @@ $ErrorActionPreference = 'Stop'
 # The version lives here and in CHANGELOG.md; Build.cmd stops if they disagree.
 # Two-digit minor: 1.00, 1.01 ... 1.10. The release folder is "File Copier v<version>".
 $script:AppName     = 'File Copier'
-$script:AppVersion  = '1.02'
+$script:AppVersion  = '1.03'
 $script:Description = 'PowerShell/WPF tool for copying the files in a text list of Copy commands, with progress bars'
 $script:Copyright   = 'Copyright (c) 2026 Jason Rhodes'
 $script:RepoUrl     = 'https://github.com/jason4bury/File-Copier'
@@ -568,6 +568,10 @@ $script:AppIcon = Get-AssetImage 'File-Copier.ico'
 #  Help and version history
 # ---------------------------------------------------------------------------
 $script:VersionHistory = @'
+1.03  (23 Dec 2026)
+- Help, Settings and the question boxes are back to their old sizes; only
+  the main window stays bigger.
+
 1.02  (23 Dec 2026)
 - Bigger windows: the main window, Help, Settings and the question boxes.
 
@@ -685,7 +689,7 @@ $script:AboutXaml = @'
 $script:HelpXaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" UseLayoutRounding="True"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Width="820" Height="860" MinWidth="440" MinHeight="360" ShowInTaskbar="False"
+        Width="640" Height="680" MinWidth="440" MinHeight="360" ShowInTaskbar="False"
         WindowStartupLocation="CenterOwner" Background="{Page}" Foreground="{Ink}" FontFamily="Segoe UI" FontSize="13">
   <Window.Resources>
   </Window.Resources>
@@ -703,7 +707,7 @@ $script:HelpXaml = @'
 
 $script:AskXaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" UseLayoutRounding="True" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Width="620" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
+        Width="520" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
         Background="{Page}" FontFamily="Segoe UI" FontSize="13" ShowInTaskbar="False">
   <Window.Resources>
   </Window.Resources>
@@ -790,7 +794,7 @@ function Show-Help { Show-TextWindow "$script:AppName - Help" $script:HelpText }
 # ---------------------------------------------------------------------------
 $script:SettingsXaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" UseLayoutRounding="True" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Width="680" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
+        Width="560" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
         Background="{Page}" FontFamily="Segoe UI" FontSize="13" ShowInTaskbar="False">
   <Window.Resources>
   </Window.Resources>
