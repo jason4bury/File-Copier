@@ -26,7 +26,7 @@ $ErrorActionPreference = 'Stop'
 # The version lives here and in CHANGELOG.md; Build.cmd stops if they disagree.
 # Two-digit minor: 1.00, 1.01 ... 1.10. The release folder is "File Copier v<version>".
 $script:AppName     = 'File Copier'
-$script:AppVersion  = '1.00'
+$script:AppVersion  = '1.01'
 $script:Description = 'PowerShell/WPF tool for copying the files in a text list of Copy commands, with progress bars'
 $script:Copyright   = 'Copyright (c) 2026 Jason Rhodes'
 $script:RepoUrl     = 'https://github.com/jason4bury/File-Copier'
@@ -74,6 +74,7 @@ function Get-DataDir {
 }
 $script:DataDir      = Get-DataDir
 $script:SettingsPath = Join-Path $script:DataDir 'settings.json'
+$script:UnfinishedPath = Join-Path $script:DataDir 'unfinished.json'   # the run that didn't finish, offered next time
 $script:LogPath      = Join-Path $script:DataDir "$($script:AppName).log"
 if (-not (Test-Path -LiteralPath $script:DataDir)) { New-Item -ItemType Directory -Path $script:DataDir -Force | Out-Null }
 
@@ -266,7 +267,7 @@ function Get-AssetImage {
 # ---------------------------------------------------------------------------
 $script:Settings = [pscustomobject]@{
     Look = 'Dark'; Clash = 0; Retries = 3; WaitSeconds = 5; CompareContents = $false; KeepAwake = $true; NoCacheForBig = $true
-    LastFolder = ''; Width = 1320; Height = 900
+    DrivesAtOnce = $true; Recent = @(); LastFolder = ''; Width = 1320; Height = 900
 }
 function Read-Settings {
     if (-not (Test-Path -LiteralPath $script:SettingsPath)) { return }
@@ -567,6 +568,19 @@ $script:AppIcon = Get-AssetImage 'File-Copier.ico'
 #  Help and version history
 # ---------------------------------------------------------------------------
 $script:VersionHistory = @'
+1.01  (23 Dec 2026)
+- Normal copying, no list needed: Copy files... or Copy a folder..., then
+  pick where it goes, and it starts copying straight away with the same
+  progress bars, Pause and Stop. Dragging files or folders onto the window
+  does the same.
+- When done: do nothing, play a sound, sleep the PC or shut it down (with
+  60 seconds to cancel).
+- Carries on after a restart: if the PC or File Copier closed part-way, it
+  offers to carry on next time.
+- Recent lists: the arrow by Open list... has the last 10 lists you opened.
+- Copies to different drives at the same time, each with its own bar (in
+  Settings; on unless you turn it off).
+
 1.00  (22 Dec 2026)
 - First version: opens a text list of Copy lines and copies every file, with a
   bar for the whole list and one for the file being copied.
@@ -590,9 +604,13 @@ A LIST LOOKS LIKE THIS
     Copy "D:\Videos\Video two.mp4" "E:\Backup\Videos\"
 One line for each file, both paths in quotes. If the second path ends with \ (or is a folder that's already there) the file keeps its own name. Xcopy and Robocopy lines are read too, and so are wildcards (*.mp4). Blank lines, rem, echo and @echo off are passed over. Any other line is shown in red as "Can't read", with the reason, and is never copied.
 
+COPYING WITHOUT A LIST
+- Copy files... picks one or more files; Copy a folder... picks a folder (with everything in it). Then pick where they go and the copying starts straight away, with the same bars, Pause and Stop.
+- Dragging files or folders onto the window does the same.
+- If the list already has files waiting, they're copied in the same run.
+
 GETTING A LIST IN
-- Open list... (Ctrl+O), or drag the .txt, .bat or .cmd file onto the window.
-- Add files... (or drag videos and folders onto the window) asks which folder to copy them to and adds them to the list.
+- Open list... (Ctrl+O), or drag the .txt, .bat or .cmd file onto the window. The arrow next to Open list... has the last 10 lists you opened.
 - Save list... writes the list back out as Copy lines.
 
 CHECKING FIRST
@@ -606,6 +624,11 @@ COPYING
 - If a drive fills up, File Copier pauses and says so. Make room, then press Resume.
 - The PC won't go to sleep while it's copying.
 - At the end you get a summary of what was copied, skipped and failed. Retry failed has another go at the failed ones.
+- When done (by Start): do nothing, play a sound, sleep the PC or shut it down. Sleep and Shut down count down 60 seconds first, with Cancel. It goes back to Do nothing each time File Copier starts.
+- Copying to more than one drive? Each drive gets its own bar and they copy at the same time (files for the same drive still go one at a time). Turn it off in Settings if you'd rather one at a time.
+
+IF IT STOPS PART-WAY
+If the PC restarts, the power goes or File Copier is closed while copying, the next time it starts it offers to carry on with the files not copied yet. Files already copied are skipped; the one that was part-way is copied again from the start. Pressing Stop, or a run that finishes, doesn't count: nothing is offered then.
 
 FILES THAT ARE ALREADY THERE
 Pick what happens in the drop-down above the list:
@@ -693,7 +716,7 @@ $script:AskXaml = @'
 
 function Show-Ask {
     <# The first button is the main (Graphite) one; the last one is also Esc. Returns the button's text, or '' if closed. #>
-    param([string]$Title, [string]$Text, [string[]]$Buttons, [string]$WindowTitle = $script:AppName)
+    param([string]$Title, [string]$Text, [string[]]$Buttons, [string]$WindowTitle = $script:AppName, [int]$Countdown = 0)
     $w = New-XamlWindow $script:AskXaml -Owner $window
     $w.Title = $WindowTitle
     $w.FindName('AskTitle').Text = $Title
@@ -709,7 +732,21 @@ function Show-Ask {
         $b.Add_Click({ $win = [Windows.Window]::GetWindow($this); $win.Tag = [string]$this.Tag; $win.Close() })
         [void]$panel.Children.Add($b)
     }
+    if ($Countdown -gt 0) {
+        # The first button happens by itself when the count reaches 0 (used by "When done").
+        $script:AskWin = $w; $script:AskLeft = $Countdown; $script:AskBase = $Text; $script:AskFirst = $Buttons[0]
+        $w.FindName('AskText').Text = "$Text`n`nIn $Countdown seconds."
+        $script:AskTimer = New-Object Windows.Threading.DispatcherTimer
+        $script:AskTimer.Interval = [TimeSpan]::FromSeconds(1)
+        $script:AskTimer.Add_Tick({
+            $script:AskLeft--
+            if ($script:AskLeft -le 0) { $script:AskTimer.Stop(); $script:AskWin.Tag = $script:AskFirst; $script:AskWin.Close(); return }
+            $script:AskWin.FindName('AskText').Text = "$script:AskBase`n`nIn $script:AskLeft second$(if ($script:AskLeft -ne 1) { 's' })."
+        })
+        $script:AskTimer.Start()
+    }
     [void]$w.ShowDialog()
+    if ($Countdown -gt 0) { $script:AskTimer.Stop() }
     return [string]$w.Tag
 }
 
@@ -769,6 +806,7 @@ $script:SettingsXaml = @'
         <TextBlock Text="Copying" FontSize="15" FontWeight="SemiBold" Margin="0,20,0,8"/>
         <CheckBox x:Name="SetNoCache" Margin="0,0,0,8"><TextBlock TextWrapping="Wrap" Text="Copy big files (256 MB and over) without Windows' cache, like robocopy /J. Quicker for big videos."/></CheckBox>
         <CheckBox x:Name="SetCompare" Margin="0,0,0,8"><TextBlock TextWrapping="Wrap" Text="Check every copy byte by byte against the original. Safer, but slower: it reads both files again."/></CheckBox>
+        <CheckBox x:Name="SetDrives" Margin="0,0,0,8"><TextBlock TextWrapping="Wrap" Text="Copy to different drives at the same time. Quicker when a list goes to more than one drive; files for the same drive still go one at a time."/></CheckBox>
         <CheckBox x:Name="SetAwake"><TextBlock TextWrapping="Wrap" Text="Keep the PC awake while copying"/></CheckBox>
         <TextBlock Text="Look" FontSize="15" FontWeight="SemiBold" Margin="0,20,0,8"/>
         <StackPanel Orientation="Horizontal">
@@ -797,6 +835,7 @@ function Show-Settings {
     $w.FindName('SetNoCache').IsChecked = [bool]$script:Settings.NoCacheForBig
     $w.FindName('SetCompare').IsChecked = [bool]$script:Settings.CompareContents
     $w.FindName('SetAwake').IsChecked = [bool]$script:Settings.KeepAwake
+    $w.FindName('SetDrives').IsChecked = [bool]$script:Settings.DrivesAtOnce
     switch ($script:Settings.Look) { 'Light' { $w.FindName('LookLight').IsChecked = $true } 'System' { $w.FindName('LookSystem').IsChecked = $true } default { $w.FindName('LookDark').IsChecked = $true } }
     $w.FindName('SetCancel').Add_Click({ [Windows.Window]::GetWindow($this).Close() })
     $w.FindName('SetSave').Add_Click({
@@ -806,6 +845,7 @@ function Show-Settings {
         $script:Settings.NoCacheForBig = [bool]$win.FindName('SetNoCache').IsChecked
         $script:Settings.CompareContents = [bool]$win.FindName('SetCompare').IsChecked
         $script:Settings.KeepAwake = [bool]$win.FindName('SetAwake').IsChecked
+        $script:Settings.DrivesAtOnce = [bool]$win.FindName('SetDrives').IsChecked
         $script:Settings.Look = if ($win.FindName('LookLight').IsChecked) { 'Light' } elseif ($win.FindName('LookSystem').IsChecked) { 'System' } else { 'Dark' }
         Save-Settings
         $msg = 'Settings saved.'
@@ -917,16 +957,23 @@ $mainXaml = @'
     <DockPanel Margin="16,14,16,12">
       <!-- The list's buttons -->
       <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
-        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Top">
           <TextBlock Text="If a file is already there" VerticalAlignment="Center" Foreground="{Soft}" Margin="0,0,10,0"/>
-          <ComboBox x:Name="ClashBox" Width="250" ToolTip="What to do when a file with the same name is already where it's going"/>
+          <ComboBox x:Name="ClashBox" Width="220" ToolTip="What to do when a file with the same name is already where it's going"/>
         </StackPanel>
         <WrapPanel>
-          <Button x:Name="OpenBtn" Margin="0,0,8,0" ToolTip="Open a text file of Copy lines (Ctrl+O). You can also drag one onto the window.">
+          <Button x:Name="OpenBtn" Margin="0,0,2,0" ToolTip="Open a text file of Copy lines (Ctrl+O). You can also drag one onto the window.">
             <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8E5;" Style="{StaticResource Icon}"/><TextBlock Text="Open list..."/></StackPanel>
           </Button>
-          <Button x:Name="AddBtn" Margin="0,0,8,0" ToolTip="Pick files to copy, then the folder to copy them to. You can also drag files and folders onto the window.">
-            <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE710;" Style="{StaticResource Icon}"/><TextBlock Text="Add files..."/></StackPanel>
+          <Button x:Name="RecentBtn" Margin="0,0,8,0" Padding="9,0" ToolTip="Lists you opened lately">
+            <TextBlock Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="11" VerticalAlignment="Center"/>
+            <Button.ContextMenu><ContextMenu x:Name="RecentMenu"/></Button.ContextMenu>
+          </Button>
+          <Button x:Name="AddBtn" Margin="0,0,8,0" ToolTip="Pick files, then the folder to copy them to, and they copy straight away. You can also drag files and folders onto the window.">
+            <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8C8;" Style="{StaticResource Icon}"/><TextBlock Text="Copy files..."/></StackPanel>
+          </Button>
+          <Button x:Name="AddFolderBtn" Margin="0,0,8,0" ToolTip="Pick a folder, then where to copy it to, and it copies straight away (with everything in it)">
+            <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8B7;" Style="{StaticResource Icon}"/><TextBlock Text="Copy a folder..."/></StackPanel>
           </Button>
           <Button x:Name="SaveBtn" Margin="0,0,8,0" ToolTip="Save the list as a text file of Copy lines (Ctrl+S)">
             <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE74E;" Style="{StaticResource Icon}"/><TextBlock Text="Save list..."/></StackPanel>
@@ -960,18 +1007,15 @@ $mainXaml = @'
               <Button x:Name="RetryBtn" Margin="8,0,0,0" ToolTip="Copy the failed files again">
                 <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE777;" Style="{StaticResource Icon}"/><TextBlock Text="Retry failed"/></StackPanel>
               </Button>
+              <TextBlock Text="When done" VerticalAlignment="Center" Foreground="{Soft}" Margin="18,0,10,0"/>
+              <ComboBox x:Name="DoneBox" Width="170" ToolTip="What to do when the copying is finished. Sleep and Shut down wait 60 seconds first, so you can cancel. You can change this while it's copying."/>
             </StackPanel>
-            <TextBlock x:Name="OverallTitle" FontSize="17" FontWeight="SemiBold" Text="Open a list to start" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            <TextBlock x:Name="OverallTitle" FontSize="17" FontWeight="SemiBold" Text="Open a list, or pick files or a folder to copy" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
           </DockPanel>
           <ProgressBar x:Name="OverallBar" Height="12" Margin="0,14,0,0" Maximum="1000"/>
           <TextBlock x:Name="OverallText" Foreground="{Soft}" Margin="0,8,0,0" TextTrimming="CharacterEllipsis"/>
-          <Grid x:Name="CurrentPanel" Margin="0,14,0,0" Visibility="Collapsed">
-            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <TextBlock x:Name="CurrentName" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-            <TextBlock x:Name="CurrentText" Grid.Column="1" Foreground="{Soft}" Margin="14,0,0,0"/>
-            <ProgressBar x:Name="CurrentBar" Grid.Row="1" Grid.ColumnSpan="2" Height="6" Margin="0,8,0,0" Maximum="1000"/>
-          </Grid>
+          <!-- One bar per drive being copied to (one when copying to one drive) -->
+          <StackPanel x:Name="CurrentPanel" Margin="0,4,0,0" Visibility="Collapsed"/>
         </StackPanel>
       </Border>
 
@@ -1019,7 +1063,7 @@ $mainXaml = @'
           <StackPanel x:Name="EmptyPanel" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
             <TextBlock Text="&#xE8B7;" FontFamily="Segoe MDL2 Assets" FontSize="44" Foreground="{AccentText}" HorizontalAlignment="Center"/>
             <TextBlock x:Name="EmptyTitle" Text="No list open yet" FontSize="17" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,12,0,4"/>
-            <TextBlock x:Name="EmptyText" Text="Open a text file of Copy lines, or drag one here. Drag files or folders here to make a list." Foreground="{Soft}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="460"/>
+            <TextBlock x:Name="EmptyText" Text="Open a text file of Copy lines, or drag one here. Or use Copy files... / Copy a folder..., or drag files and folders here, to copy them straight away." Foreground="{Soft}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="460"/>
           </StackPanel>
           <Border x:Name="BusyPanel" Background="{Card}" CornerRadius="16" Visibility="Collapsed">
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Width="360">
@@ -1036,9 +1080,9 @@ $mainXaml = @'
 
 $window = New-XamlWindow $mainXaml
 $ui = @{}
-foreach ($n in 'HeaderLogo', 'HeaderVersion', 'HelpBtn', 'AboutBtn', 'SettingsBtn', 'StatusText', 'ListName', 'ClashBox', 'OpenBtn', 'AddBtn', 'SaveBtn', 'CheckBtn',
+foreach ($n in 'HeaderLogo', 'HeaderVersion', 'HelpBtn', 'AboutBtn', 'SettingsBtn', 'StatusText', 'ListName', 'ClashBox', 'OpenBtn', 'AddBtn', 'AddFolderBtn', 'SaveBtn', 'CheckBtn',
     'RemoveBtn', 'ClearBtn', 'StartBtn', 'StartIcon', 'StartText', 'PauseBtn', 'PauseIcon', 'PauseText', 'StopBtn', 'RetryBtn', 'OverallTitle', 'OverallBar',
-    'OverallText', 'CurrentPanel', 'CurrentName', 'CurrentText', 'CurrentBar', 'WarnBox', 'WarnText', 'FindBox', 'FindClear', 'ShowAll', 'ShowWaiting',
+    'OverallText', 'CurrentPanel', 'RecentBtn', 'RecentMenu', 'DoneBox', 'WarnBox', 'WarnText', 'FindBox', 'FindClear', 'ShowAll', 'ShowWaiting',
     'ShowDone', 'ShowSkipped', 'ShowFailed', 'ShowProblem', 'List', 'EmptyPanel', 'EmptyTitle', 'EmptyText', 'BusyPanel', 'BusyText',
     'MenuOpenSource', 'MenuOpenDest', 'MenuCopyLine', 'MenuRemove', 'FindHint') {
     $ui[$n] = $window.FindName($n)
@@ -1118,10 +1162,42 @@ function ConvertTo-Item($o) {
     return $it
 }
 
+# Recent lists: the last 10 opened, newest first.
+function Add-Recent([string]$Path) {
+    $full = [IO.Path]::GetFullPath($Path)
+    $list = @($full) + @($script:Settings.Recent | Where-Object { $_ -and $_ -ne $full })
+    $script:Settings.Recent = @($list | Select-Object -First 10)
+}
+function Show-RecentMenu {
+    $m = $ui.RecentMenu
+    $m.Items.Clear()
+    $recent = @($script:Settings.Recent | Where-Object { $_ })
+    if ($recent.Count -eq 0) {
+        $mi = New-Object Windows.Controls.MenuItem; $mi.Header = 'No lists opened yet'; $mi.IsEnabled = $false; [void]$m.Items.Add($mi)
+    }
+    foreach ($p in $recent) {
+        $mi = New-Object Windows.Controls.MenuItem
+        $there = Test-Path -LiteralPath $p
+        $mi.Header = "$(Split-Path -Leaf $p)   ($(Split-Path -Parent $p))$(if (-not $there) { '  - not there now' })"
+        $mi.Tag = $p; $mi.IsEnabled = $there
+        $mi.Add_Click({ Open-ListAsk ([string]$this.Tag) })
+        [void]$m.Items.Add($mi)
+    }
+    if ($recent.Count) {
+        [void]$m.Items.Add((New-Object Windows.Controls.Separator))
+        $mi = New-Object Windows.Controls.MenuItem; $mi.Header = 'Clear this list'
+        $mi.Add_Click({ $script:Settings.Recent = @(); Save-Settings; Set-Status 'Cleared the recent lists.' })
+        [void]$m.Items.Add($mi)
+    }
+    $m.PlacementTarget = $ui.RecentBtn; $m.Placement = 'Bottom'; $m.IsOpen = $true
+}
+
 function Open-List([string]$Path, [switch]$Add) {
     if ($script:Copier.Running -or $script:Busy) { return }
     if (-not (Test-Path -LiteralPath $Path)) { Set-Status "Can't find $Path"; return }
-    $script:Settings.LastFolder = Split-Path -Parent $Path; Save-Settings
+    $script:Settings.LastFolder = Split-Path -Parent $Path
+    Add-Recent $Path
+    Save-Settings
     $script:PendingAdd = [bool]$Add
     $script:PendingPath = $Path
     Start-Busy -Text "Reading $(Split-Path -Leaf $Path)..." -ArgList @($Path) -Work {
@@ -1166,14 +1242,16 @@ function Add-Paths([string[]]$Paths) {
         if ($have.ContainsKey($it.Dest.ToLowerInvariant())) { continue }
         $script:Items.Add($it); $added++
     }
+    if ($added -eq 0) { Set-Status "Those are already in the list."; return }
     Set-Status "Added $added file$(if ($added -ne 1) { 's' }) to copy to $dest."
+    $script:StartAfterCheck = $true   # normal copy: pick, choose where, and it starts once the check is done
     Start-Check
 }
 
 function Start-Check {
     if ($script:Copier.Running -or $script:Busy) { return }
     $todo = @($script:Items | Where-Object { $_.Kind -in 'Waiting', 'Failed', 'Skipped' })
-    if ($todo.Count -eq 0) { Update-View; return }
+    if ($todo.Count -eq 0) { $script:StartAfterCheck = $false; Update-View; return }
     $plain = @($todo | ForEach-Object { [pscustomobject]@{ Source = $_.Source; Dest = $_.Dest; Kind = $_.Kind; Note = $_.Note } })
     $script:CheckTargets = $todo
     Start-Busy -Text "Checking $($todo.Count) file$(if ($todo.Count -ne 1) { 's' })..." -ArgList @($plain, [int]$ui.ClashBox.SelectedIndex) -Work {
@@ -1196,6 +1274,7 @@ function Start-Check {
         $msg = 'Checked: ' + $(if ($parts) { $parts -join ', ' } else { 'everything is ready to copy' }) + '.'
         Set-Status $msg
         Update-View
+        if ($script:StartAfterCheck) { $script:StartAfterCheck = $false; Start-Copy }
     }
 }
 
@@ -1231,7 +1310,7 @@ function Update-View {
     elseif ($script:Items.Count -gt 0) {
         $ui.EmptyPanel.Visibility = 'Visible'; $ui.EmptyTitle.Text = 'Nothing to show'; $ui.EmptyText.Text = 'No files match what you picked. Click All, or clear the find box.'
     }
-    if ($script:Items.Count -eq 0) { $ui.EmptyTitle.Text = 'No list open yet'; $ui.EmptyText.Text = 'Open a text file of Copy lines, or drag one here. Drag files or folders here to make a list.' }
+    if ($script:Items.Count -eq 0) { $ui.EmptyTitle.Text = 'No list open yet'; $ui.EmptyText.Text = 'Open a text file of Copy lines, or drag one here. Or use Copy files... / Copy a folder..., or drag files and folders here, to copy them straight away.' }
 
     $warn = @()
     if ($script:Copier.Running -and $script:Copier.Paused -and $script:Copier.PauseReason) { $warn += $script:Copier.PauseReason }
@@ -1244,7 +1323,7 @@ function Update-View {
     if (-not $script:Copier.Running) {
         $ui.CurrentPanel.Visibility = 'Collapsed'
         $waiting = $c.Waiting
-        if ($c.All -eq 0) { $ui.OverallTitle.Text = 'Open a list to start'; $ui.OverallText.Text = ''; $ui.OverallBar.Value = 0 }
+        if ($c.All -eq 0) { $ui.OverallTitle.Text = 'Open a list, or pick files or a folder to copy'; $ui.OverallText.Text = ''; $ui.OverallBar.Value = 0 }
         elseif ($waiting -gt 0) {
             $ui.OverallTitle.Text = "Ready to copy $waiting file$(if ($waiting -ne 1) { 's' })"
             $ui.OverallText.Text = (Format-Size $c.Bytes) + $(if ($c.Done) { "  ·  $($c.Done) already copied" } else { '' })
@@ -1266,7 +1345,7 @@ function Update-Buttons {
     $ui.StopBtn.IsEnabled = $running
     $ui.RetryBtn.IsEnabled = -not $running -and -not $busy -and $c.Failed -gt 0
     $ui.RetryBtn.Visibility = if ($c.Failed -gt 0) { 'Visible' } else { 'Collapsed' }
-    foreach ($b in 'OpenBtn', 'AddBtn', 'CheckBtn', 'ClearBtn', 'ClashBox') { $ui[$b].IsEnabled = -not $running -and -not $busy }
+    foreach ($b in 'OpenBtn', 'RecentBtn', 'AddBtn', 'AddFolderBtn', 'CheckBtn', 'ClearBtn', 'ClashBox') { $ui[$b].IsEnabled = -not $running -and -not $busy }
     $ui.CheckBtn.IsEnabled = $ui.CheckBtn.IsEnabled -and $c.All -gt 0
     $ui.ClearBtn.IsEnabled = $ui.ClearBtn.IsEnabled -and $c.All -gt 0
     $ui.SaveBtn.IsEnabled = -not $busy -and $c.All -gt 0
@@ -1314,16 +1393,82 @@ function Start-Copy {
     $cp.CompareContents = [bool]$script:Settings.CompareContents
     $cp.KeepAwake = [bool]$script:Settings.KeepAwake
     $cp.NoCacheForBig = [bool]$script:Settings.NoCacheForBig
+    $cp.DrivesAtOnce = [bool]$script:Settings.DrivesAtOnce
     if ($env:FILE_COPIER_TEST_SLOW) { $cp.TestDelayMs = [int]$env:FILE_COPIER_TEST_SLOW }   # tests only
     $script:SpaceWarnings = @()
     $script:Samples.Clear()
     $cp.Start([FileCopierApp.CopyItem[]]$script:Items)
     $script:WasRunning = $true
+    New-LanePanels
     $ui.CurrentPanel.Visibility = 'Visible'
+    Save-Unfinished -Force
     $window.TaskbarItemInfo.ProgressState = 'Normal'
-    Write-AppLog "Started copying $($waiting.Count) files$(if ($script:ListPath) { " from $script:ListPath" })."
+    Write-AppLog "Started copying $($waiting.Count) files$(if ($script:ListPath) { " from $script:ListPath" })$(if ($cp.Lanes.Count -gt 1) { " to $($cp.Lanes.Count) drives at once" })."
     Set-Status 'Copying...'
     Update-View
+}
+
+# One name + bar per lane (drive). Made at Start, filled in by Update-Progress.
+function New-LanePanels {
+    $ui.CurrentPanel.Children.Clear()
+    $script:LaneUi = @()
+    $lanes = @($script:Copier.Lanes)
+    foreach ($l in $lanes) {
+        $g = New-Object Windows.Controls.Grid
+        $g.Margin = '0,10,0,0'
+        foreach ($h in 'Auto', 'Auto') { $rd = New-Object Windows.Controls.RowDefinition; $rd.Height = $h; $g.RowDefinitions.Add($rd) }
+        $c1 = New-Object Windows.Controls.ColumnDefinition; $c1.Width = '*'; $g.ColumnDefinitions.Add($c1)
+        $c2 = New-Object Windows.Controls.ColumnDefinition; $c2.Width = 'Auto'; $g.ColumnDefinitions.Add($c2)
+        $name = New-Object Windows.Controls.TextBlock; $name.FontWeight = 'SemiBold'; $name.TextTrimming = 'CharacterEllipsis'
+        $text = New-Object Windows.Controls.TextBlock; $text.Foreground = [Windows.Media.BrushConverter]::new().ConvertFromString($script:Palette['Soft']); $text.Margin = '14,0,0,0'
+        [Windows.Controls.Grid]::SetColumn($text, 1)
+        $bar = New-Object Windows.Controls.ProgressBar; $bar.Height = 6; $bar.Margin = '0,8,0,0'; $bar.Maximum = 1000
+        [Windows.Controls.Grid]::SetRow($bar, 1); [Windows.Controls.Grid]::SetColumnSpan($bar, 2)
+        foreach ($x in $name, $text, $bar) { [void]$g.Children.Add($x) }
+        [void]$ui.CurrentPanel.Children.Add($g)
+        $script:LaneUi += [pscustomobject]@{ Lane = $l; Name = $name; Text = $text; Bar = $bar; Panel = $g; Prefix = $(if ($lanes.Count -gt 1 -and $l.Drive) { "To $($l.Drive)   " } else { '' }) }
+    }
+}
+
+# The unfinished run, saved while copying so it can be carried on after a restart or crash.
+function Save-Unfinished([switch]$Force) {
+    if (-not $Force -and ([DateTime]::Now - $script:LastUnfinishedSave).TotalSeconds -lt 3) { return }
+    $script:LastUnfinishedSave = [DateTime]::Now
+    $left = @($script:Items | Where-Object { $_.Source -and $_.Dest -and $_.Kind -in 'Waiting', 'Copying', 'Checking', 'Failed' } |
+        ForEach-Object { [pscustomobject]@{ Source = $_.Source; Dest = $_.Dest; Size = $_.Size } })
+    try {
+        if ($left.Count -eq 0) { Remove-Unfinished; return }
+        [pscustomobject]@{ Saved = [DateTime]::Now.ToString('s'); List = [string]$script:ListPath; Items = $left } |
+            ConvertTo-Json -Depth 4 -Compress | Set-Content -LiteralPath $script:UnfinishedPath -Encoding UTF8
+    } catch { Write-AppLog "unfinished.json couldn't be saved: $($_.Exception.Message)" }
+}
+function Remove-Unfinished { if (Test-Path -LiteralPath $script:UnfinishedPath) { Remove-Item -LiteralPath $script:UnfinishedPath -Force -ErrorAction SilentlyContinue } }
+$script:LastUnfinishedSave = [DateTime]::MinValue
+
+function Resume-Unfinished {
+    <# At start: if the last run didn't finish (PC restarted, app closed part-way), offer to carry on. #>
+    if (-not (Test-Path -LiteralPath $script:UnfinishedPath)) { return }
+    try { $u = Get-Content -LiteralPath $script:UnfinishedPath -Raw -Encoding UTF8 | ConvertFrom-Json }
+    catch { Write-AppLog "unfinished.json couldn't be read: $($_.Exception.Message)"; Remove-Unfinished; return }
+    $items = @($u.Items | Where-Object { $_.Source -and $_.Dest })
+    if ($items.Count -eq 0) { Remove-Unfinished; return }
+    $bytes = [long]0; foreach ($i in $items) { if ([long]$i.Size -gt 0) { $bytes += [long]$i.Size } }
+    $when = try { ([DateTime]$u.Saved).ToString('d MMM \a\t HH:mm') } catch { 'last time' }
+    $from = if ($u.List) { " from $(Split-Path -Leaf $u.List)" } else { '' }
+    $a = Show-Ask 'Carry on copying?' "The copying$from stopped part-way ($when). $($items.Count) file$(if ($items.Count -ne 1) { 's' }) ($(Format-Size $bytes)) weren't copied yet.`n`nFiles that were already copied are skipped, and a file that was part-way is copied again from the start." @('Carry on copying', 'Show them in the list', 'Forget it')
+    if ($a -ne 'Carry on copying' -and $a -ne 'Show them in the list') { Remove-Unfinished; Set-Status 'Forgot the unfinished copying.'; return }
+    $script:Items.Clear()
+    foreach ($i in $items) {
+        $it = New-Object FileCopierApp.CopyItem
+        $it.Source = $i.Source; $it.Dest = $i.Dest; $it.Size = [long]$i.Size; $it.Kind = 'Waiting'
+        $it.Raw = "Copy `"$($i.Source)`" `"$($i.Dest)`""
+        $script:Items.Add($it)
+    }
+    $script:ListPath = [string]$u.List
+    $ui.ListName.Text = $script:ListPath
+    Set-Status "Back to the $($items.Count) file$(if ($items.Count -ne 1) { 's' }) not copied yet."
+    $script:StartAfterCheck = ($a -eq 'Carry on copying')
+    Start-Check
 }
 
 function Switch-Pause {
@@ -1355,9 +1500,10 @@ function Update-Progress {
         if ($span -gt 0.5) { $speed = ($cp.Transferred - $a.B) / $span }
     }
     $c = Get-Counts
-    $number = $c.Done + $c.Skipped + $c.Failed + $(if ($cp.Current) { 1 } else { 0 })
+    $active = @($cp.Lanes | Where-Object { $_.Item }).Count
+    $number = [Math]::Max(1, $c.Done + $c.Skipped + $c.Failed + $active)
     $all = $c.Done + $c.Skipped + $c.Failed + $c.Waiting + $c.Copying
-    $ui.OverallTitle.Text = if ($cp.Paused) { "Paused at file $number of $all" } else { "Copying file $number of $all" }
+    $ui.OverallTitle.Text = if ($cp.Paused) { "Paused at file $number of $all" } elseif ($active -gt 1) { "Copying files $($number - $active + 1)-$number of $all, to $active drives at once" } else { "Copying file $number of $all" }
     $line = "$(Format-Size $done) of $(Format-Size $cp.TotalBytes)"
     if ($cp.Paused) { $line += '  ·  paused' }
     elseif ($speed -gt 0) {
@@ -1367,16 +1513,18 @@ function Update-Progress {
     }
     if ($c.Failed) { $line += "  ·  $($c.Failed) failed" }
     $ui.OverallText.Text = $line
-    $it = $cp.Current
-    if ($it) {
-        $ui.CurrentName.Text = $it.Name
-        $size = [Math]::Max([long]1, $cp.CurrentSize)
+    foreach ($lu in $script:LaneUi) {
+        $it = $lu.Lane.Item
+        if (-not $it) { continue }   # between files, or this drive's files are all done
+        $ldone = [long]$lu.Lane.Done
+        $size = [Math]::Max([long]1, [long]$lu.Lane.Size)
+        $lu.Name.Text = $lu.Prefix + $it.Name
         if ($it.Kind -eq 'Checking') {
-            $ui.CurrentBar.Value = 10 * $it.Percent
-            $ui.CurrentText.Text = 'Checking the copy  ·  {0:0}%' -f $it.Percent
+            $lu.Bar.Value = 10 * $it.Percent
+            $lu.Text.Text = 'Checking the copy  ·  {0:0}%' -f $it.Percent
         } else {
-            $ui.CurrentBar.Value = 1000.0 * [Math]::Min($cp.CurrentDone, $size) / $size
-            $ui.CurrentText.Text = "$(Format-Size $cp.CurrentDone) of $(Format-Size $cp.CurrentSize)  ·  {0:0}%" -f (100.0 * [Math]::Min($cp.CurrentDone, $size) / $size)
+            $lu.Bar.Value = 1000.0 * [Math]::Min($ldone, $size) / $size
+            $lu.Text.Text = "$(Format-Size $ldone) of $(Format-Size $size)  ·  {0:0}%" -f (100.0 * [Math]::Min($ldone, $size) / $size)
         }
     }
     $window.TaskbarItemInfo.ProgressValue = $done / $total
@@ -1401,7 +1549,10 @@ function Complete-Copy {
     if ($cp.Stopped -and $c.Waiting) { $lines += "Not copied yet: $($c.Waiting) (you pressed Stop)." }
     Write-AppLog (($lines -join ' ') -replace '\s+', ' ')
     Set-Status ($lines -join '  ')
+    Remove-Unfinished   # it finished (or you pressed Stop): nothing to carry on next time
     Update-View
+    $after = [string]$ui.DoneBox.SelectedItem
+    if (-not $cp.Stopped -and $after -and $after -ne 'Do nothing') { if (Invoke-WhenDone $after ($lines -join "`n")) { return } }
     $title = if ($cp.Stopped) { 'Stopped' } elseif ($cp.Failed) { "Finished, but $($cp.Failed) failed" } else { 'All done' }
     $buttons = if ($cp.Failed) { @('Retry failed', 'Show failed', 'Close') } else { @('Close') }
     $a = Show-Ask $title ($lines -join "`n") $buttons
@@ -1410,6 +1561,35 @@ function Complete-Copy {
         'Retry failed' { Start-Retry }
         'Show failed' { $ui.ShowFailed.IsChecked = $true }
     }
+}
+
+# "When done": a sound, or sleep / shut down after a 60 second countdown you can cancel.
+function Invoke-WhenDone([string]$What, [string]$Summary) {
+    $test = [bool]$env:FILE_COPIER_TEST_NOPOWER   # tests only: say what would happen, don't do it
+    switch ($What) {
+        'Play a sound' {
+            try { $snd = Join-Path $env:WINDIR 'Media\Windows Notify System Generic.wav'; if (Test-Path -LiteralPath $snd) { (New-Object Media.SoundPlayer $snd).Play() } else { [Media.SystemSounds]::Asterisk.Play() } } catch { Write-AppLog "The sound couldn't be played: $($_.Exception.Message)" }
+            return $false
+        }
+        { $_ -in 'Sleep the PC', 'Shut down the PC' } {
+            $verb = if ($What -eq 'Sleep the PC') { 'go to sleep' } else { 'shut down' }
+            $btn = if ($What -eq 'Sleep the PC') { 'Sleep now' } else { 'Shut down now' }
+            $secs = if ($env:FILE_COPIER_TEST_COUNTDOWN) { [int]$env:FILE_COPIER_TEST_COUNTDOWN } else { 60 }
+            $a = Show-Ask "Copying finished. The PC will $verb." $Summary @($btn, 'Cancel') -Countdown $secs
+            if ($a -ne $btn) { Set-Status "Cancelled: the PC won't $verb."; return $true }
+            Write-AppLog "When done: $What"
+            if ($test) { Set-Status "TEST: would $verb now."; return $true }
+            if ($What -eq 'Sleep the PC') {
+                Add-Type -AssemblyName System.Windows.Forms
+                [void][Windows.Forms.Application]::SetSuspendState([Windows.Forms.PowerState]::Suspend, $false, $false)
+            } else {
+                Save-Settings
+                Start-Process shutdown.exe -ArgumentList '/s', '/t', '0' -WindowStyle Hidden
+            }
+            return $true
+        }
+    }
+    return $false
 }
 
 function Start-Retry {
@@ -1431,6 +1611,7 @@ $script:Timer.Add_Tick({
             $script:LastChanges = $cp.Changes
             if ($script:View.Filter) { $script:View.Refresh() }
             Update-View
+            if ($cp.Running) { Save-Unfinished }
         }
         if ($script:WasRunning -and -not $cp.Running) { Complete-Copy }
         if ($cp.Running) {
@@ -1467,6 +1648,18 @@ $ui.AddBtn.Add_Click({
     $dlg = New-Object Microsoft.Win32.OpenFileDialog
     $dlg.Title = 'Pick the files to copy'; $dlg.Multiselect = $true; $dlg.Filter = 'All files (*.*)|*.*'
     if ($dlg.ShowDialog($window)) { Add-Paths $dlg.FileNames }
+})
+$ui.RecentBtn.Add_Click({ Show-RecentMenu })
+foreach ($n in 'Do nothing', 'Play a sound', 'Sleep the PC', 'Shut down the PC') { [void]$ui.DoneBox.Items.Add($n) }
+$ui.DoneBox.SelectedIndex = 0   # never remembered: Shut down is picked fresh each time
+$ui.AddFolderBtn.Add_Click({
+    $dlg = New-Object HomeTools.FolderDialog
+    $dlg.Description = 'Pick the folder to copy'
+    $dlg.OkButtonLabel = 'Copy this folder'
+    if ($script:Settings.PSObject.Properties['LastSource'] -and $script:Settings.LastSource) { $dlg.SelectedPath = $script:Settings.LastSource }
+    if ($dlg.ShowDialog($window) -ne 'OK') { return }
+    $script:Settings | Add-Member -NotePropertyName LastSource -NotePropertyValue $dlg.SelectedPath -Force
+    Add-Paths @($dlg.SelectedPath)
 })
 $ui.SaveBtn.Add_Click({ Save-List })
 $ui.CheckBtn.Add_Click({ Start-Check })
@@ -1588,10 +1781,12 @@ $window.Add_PreviewKeyDown({
 $window.Add_Closing({
     param($s, $e)
     if ($script:Copier.Running) {
-        $a = Show-Ask 'Stop copying and close?' 'The file being copied now is thrown away (the original is never touched). The rest stay in your list file as they were.' @('Stop and close', 'Keep copying')
+        $a = Show-Ask 'Stop copying and close?' 'The file being copied now is thrown away (the original is never touched). Next time File Copier starts, it offers to carry on from here.' @('Stop and close', 'Keep copying')
         if ($a -ne 'Stop and close') { $e.Cancel = $true; return }
         $script:Copier.Cancel = $true
         [void]$script:Copier.Wait(8000)
+        $script:WasRunning = $false
+        Save-Unfinished -Force   # keep what's left, to carry on next time
     }
     if ($window.WindowState -eq 'Normal') { $script:Settings.Width = [int]$window.ActualWidth; $script:Settings.Height = [int]$window.ActualHeight }
     Save-Settings
@@ -1601,9 +1796,9 @@ $window.Add_Closing({
 $window.Add_Loaded({
     $script:Timer.Start()
     Update-View
-    Set-Status 'Open a list of Copy lines (Ctrl+O), or drag one onto the window.'
-    if ($script:StartList) { Open-List $script:StartList }
+    Set-Status 'Open a list of Copy lines (Ctrl+O), use Copy files... or Copy a folder..., or drag files onto the window.'
     if ($env:FILE_COPIER_TEST_SCRIPT -and (Test-Path -LiteralPath $env:FILE_COPIER_TEST_SCRIPT)) { . $env:FILE_COPIER_TEST_SCRIPT }
+    if ($script:StartList) { Open-List $script:StartList } else { Resume-Unfinished }
 })
 
 try {

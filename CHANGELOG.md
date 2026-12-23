@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.01] - 2026-12-23
+
+### Added
+- Normal copying without a list: **Copy files...** and **Copy a folder...** pick what to copy, then where it goes,
+  and the copying starts straight away with the same progress bars, Pause and Stop. Dragging files or folders onto
+  the window does the same (it used to only add them to the list).
+- **When done**: do nothing, play a sound, sleep the PC or shut it down (60 seconds to cancel first).
+- **Carry on after a restart**: if the PC or File Copier closes part-way, it offers to carry on next time.
+- **Recent lists**: the arrow by Open list... has the last 10 lists opened.
+- **Two drives at once**: a list going to more than one drive copies to each at the same time, with a bar per
+  drive (Settings; on by default).
+
 ## [1.00] - 2026-12-22
 First release.
 

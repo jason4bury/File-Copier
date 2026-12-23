@@ -6,7 +6,7 @@
 
 Copies the files in a list of Copy commands, with progress bars, pause and retry.
 
-![Version](https://img.shields.io/badge/version-v1.00-blue) ![Platform](https://img.shields.io/badge/platform-Windows-0078D6) ![PowerShell](https://img.shields.io/badge/PowerShell-5.1-5391FE) ![Licence](https://img.shields.io/badge/licence-MIT-green) ![Last commit](https://img.shields.io/github/last-commit/jason4bury/File-Copier)
+![Version](https://img.shields.io/badge/version-v1.01-blue) ![Platform](https://img.shields.io/badge/platform-Windows-0078D6) ![PowerShell](https://img.shields.io/badge/PowerShell-5.1-5391FE) ![Licence](https://img.shields.io/badge/licence-MIT-green) ![Last commit](https://img.shields.io/github/last-commit/jason4bury/File-Copier)
 
 ## ✨ Features
 
@@ -18,7 +18,10 @@ File Copier is a PowerShell/WPF tool that reads a text file of `Copy` lines, the
 - **Pause, Resume and Stop**: Pause stops part-way through a file and Resume carries on from the same spot. Stop throws away the part-copied file (the original is never touched).
 - **Copies the way robocopy does**: makes missing folders, skips files that are already there (your choice of four rules), tries a failed copy again after a wait, copies big files without Windows' cache (robocopy /J), and never leaves a half copy under the real name.
 - **Carries on**: one failed file doesn't stop the rest. A full drive pauses the run and says so. The summary at the end has Retry failed.
-- **Build lists too**: drag files and folders onto the window, pick where they go, and save the list back as Copy lines.
+- **When done**: play a sound, sleep or shut down the PC when it's finished (with 60 seconds to cancel).
+- **Carries on after a restart**: if the PC or the app closes part-way, it offers to carry on next time.
+- **Recent lists** and **copies to two drives at once**, each with its own bar.
+- **Normal copying too**: Copy files... or Copy a folder... (or drag them onto the window), pick where they go, and it copies straight away with the same bars. Save list writes any list back as Copy lines.
 - **Optional byte-by-byte check** of every copy, and the PC is kept awake while copying.
 
 ## 🖼️ Screenshots
@@ -32,7 +35,7 @@ File Copier is a PowerShell/WPF tool that reads a text file of `Copy` lines, the
 
 ## 📦 Installation
 
-1. Download `File-Copier-v1.00.zip` from the [latest release](../../releases/latest) and unzip it wherever you like to keep it.
+1. Download `File-Copier-v1.01.zip` from the [latest release](../../releases/latest) and unzip it wherever you like to keep it.
 2. Double-click **File Copier.cmd** in the unzipped folder. It makes a **File Copier** shortcut there and in the Start menu, and starts the tool. From then on, use the shortcut, the Start menu or a pinned taskbar button.
 
 Nothing is installed and no Windows settings are changed. The shortcut runs the script with PowerShell's execution policy bypassed for that run only.
@@ -61,6 +64,8 @@ Double-click **Build.cmd** in the repo folder. It reads `build.json`, checks eve
 3. Look over the check: anything to know shows under the file, and a red box says if a drive is short of room.
 4. Pick what happens when a file is already there, then press **Start** (F5).
 5. Pause (Space), Resume or Stop as you like. At the end, the summary shows what was copied, skipped and failed, with **Retry failed**.
+
+**No list?** Press **Copy files...** or **Copy a folder...** (or drag files onto the window), pick where they go, and the copying starts straight away.
 
 Press F1 in the app for the full help.
 

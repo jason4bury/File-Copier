@@ -1,5 +1,5 @@
-// File Copier's engine: reads Copy lists, checks them and copies the files on a background
-// thread with Windows' own CopyFileEx (the same call robocopy and Explorer use), so the window
+// File Copier's engine: reads Copy lists, checks them and copies the files on background
+// threads (one per destination drive) with Windows' own CopyFileEx (the same call robocopy and Explorer use), so the window
 // never freezes and the progress bars are exact.
 //
 // Robocopy's habits, done here: missing folders are made, files that are already there can be
@@ -399,8 +399,19 @@ namespace FileCopierApp {
     }
 
     // ----------------------------------------------------------------------
-    //  The copier: one background thread working down the list.
+    //  One lane: a background thread working down the files for one
+    //  destination drive. With "two drives at once" each drive gets its own
+    //  lane, so a list that goes to G: and J: copies to both side by side.
     // ----------------------------------------------------------------------
+    public class Lane {
+        public string Drive = "";
+        public volatile CopyItem Item;    // the file being copied now, or null
+        public long Done, Size;           // of that file
+        internal long LastDone;
+        internal List<CopyItem> Work = new List<CopyItem>();
+        internal Thread Thread;
+    }
+
     public class Copier {
         delegate uint ProgressRoutine(long total, long done, long streamSize, long streamDone, uint stream, uint reason, IntPtr src, IntPtr dst, IntPtr data);
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
@@ -417,6 +428,7 @@ namespace FileCopierApp {
         public bool CompareContents;
         public bool KeepAwake = true;
         public bool NoCacheForBig = true; // robocopy /J for files of 256 MB and more
+        public bool DrivesAtOnce = true;  // one lane per destination drive
         public int TestDelayMs;           // tests only: slows the copy so Pause and Stop can be tried
 
         // Control, from the window
@@ -426,104 +438,130 @@ namespace FileCopierApp {
 
         // What the window shows
         public volatile bool Running;
-        public volatile CopyItem Current;
+        public Lane[] Lanes = new Lane[0];
         public long TotalBytes;           // everything this run will go through
-        public long DoneBytes;            // finished files (copied or skipped) + the current file so far
         public long Transferred;          // bytes really copied this run (for the speed)
-        public long CurrentDone, CurrentSize;
         public int Copied, Skipped, Failed, Changes;
         public long CopiedBytes;
         public DateTime Started, Finished;
-        public bool Stopped;
+        public volatile bool Stopped;
 
-        ProgressRoutine routine;
         long finishedBytes;
-        long lastDone;
-        Thread thread;
-        List<CopyItem> work;
+        int lanesRunning;
 
-        public Copier() { routine = OnProgress; }
+        // Finished files (copied or skipped) + the files part-way now
+        public long DoneBytes {
+            get { long d = Interlocked.Read(ref finishedBytes); foreach (Lane l in Lanes) if (l.Item != null) d += Interlocked.Read(ref l.Done); return d; }
+        }
+        // The first lane's file (one drive at a time, this is the only one)
+        public CopyItem Current { get { foreach (Lane l in Lanes) if (l.Item != null) return l.Item; return null; } }
+        public long CurrentDone { get { foreach (Lane l in Lanes) if (l.Item != null) return Interlocked.Read(ref l.Done); return 0; } }
+        public long CurrentSize { get { foreach (Lane l in Lanes) if (l.Item != null) return Interlocked.Read(ref l.Size); return 0; } }
 
         public void Start(IList<CopyItem> items) {
             if (Running) return;
-            work = new List<CopyItem>();
             TotalBytes = 0;
-            foreach (CopyItem it in items) if (it.Kind == "Waiting") { work.Add(it); if (it.Size > 0) TotalBytes += it.Size; }
-            DoneBytes = 0; Transferred = 0; finishedBytes = 0; CurrentDone = 0; CurrentSize = 0;
+            Dictionary<string, Lane> byDrive = new Dictionary<string, Lane>(StringComparer.OrdinalIgnoreCase);
+            List<Lane> lanes = new List<Lane>();
+            foreach (CopyItem it in items) {
+                if (it.Kind != "Waiting") continue;
+                string key = DrivesAtOnce ? Engine.RootOf(it.Dest) : "";
+                Lane l;
+                if (!byDrive.TryGetValue(key, out l)) { l = new Lane(); l.Drive = key; byDrive[key] = l; lanes.Add(l); }
+                l.Work.Add(it);
+                if (it.Size > 0) TotalBytes += it.Size;
+            }
+            Lanes = lanes.ToArray();
+            Transferred = 0; finishedBytes = 0;
             Copied = 0; Skipped = 0; Failed = 0; CopiedBytes = 0; Stopped = false;
             Cancel = false; Paused = false; PauseReason = "";
             Started = DateTime.Now;
+            if (Lanes.Length == 0) { Finished = Started; Interlocked.Increment(ref Changes); return; }
+            lanesRunning = Lanes.Length;
             Running = true;
-            thread = new Thread(Run);
-            thread.IsBackground = true;
-            thread.Name = "File Copier";
-            thread.Start();
+            foreach (Lane l in Lanes) {
+                Lane lane = l;
+                lane.Thread = new Thread(() => Run(lane));
+                lane.Thread.IsBackground = true;
+                lane.Thread.Name = "File Copier " + lane.Drive;
+                lane.Thread.Start();
+            }
         }
 
-        public bool Wait(int ms) { Thread t = thread; return t == null || t.Join(ms); }
+        public bool Wait(int ms) {
+            DateTime end = DateTime.Now.AddMilliseconds(ms);
+            foreach (Lane l in Lanes) {
+                Thread t = l.Thread;
+                if (t == null) continue;
+                int left = (int)Math.Max(0, (end - DateTime.Now).TotalMilliseconds);
+                if (!t.Join(left)) return false;
+            }
+            return true;
+        }
 
-        void Run() {
+        void Run(Lane lane) {
             if (KeepAwake) SetThreadExecutionState(0x80000000 | 0x00000001);   // ES_CONTINUOUS | ES_SYSTEM_REQUIRED: no sleep while copying
             try {
-                foreach (CopyItem it in work) {
+                foreach (CopyItem it in lane.Work) {
                     while (Paused && !Cancel) Thread.Sleep(150);
                     if (Cancel) { Stopped = true; break; }
                     if (it.Kind != "Waiting") continue;   // removed or changed meanwhile
-                    Current = it;
-                    DoOne(it);
+                    DoOne(lane, it);
                     Interlocked.Increment(ref Changes);
                     if (Cancel && it.Kind == "Waiting") { Stopped = true; break; }
                 }
             } finally {
-                Current = null;
-                Finished = DateTime.Now;
+                lane.Item = null;
                 if (KeepAwake) SetThreadExecutionState(0x80000000);
-                Running = false;
+                if (Interlocked.Decrement(ref lanesRunning) == 0) { Finished = DateTime.Now; Running = false; }
                 Interlocked.Increment(ref Changes);
             }
         }
 
-        void Finish(CopyItem it, long size) {
-            finishedBytes += size;
-            Interlocked.Exchange(ref DoneBytes, finishedBytes);
-            Interlocked.Exchange(ref CurrentDone, 0);
+        void Finish(Lane lane, long size) {
+            Interlocked.Add(ref finishedBytes, size);
+            lane.Item = null;
+            Interlocked.Exchange(ref lane.Done, 0);
         }
 
-        void DoOne(CopyItem it) {
+        void DoOne(Lane lane, CopyItem it) {
             it.Warn = false; it.Note = ""; it.Percent = 0;
             it.Kind = "Copying";
+            Interlocked.Exchange(ref lane.Done, 0);
+            Interlocked.Exchange(ref lane.Size, it.Size > 0 ? it.Size : 0);
+            lane.Item = it;
             Interlocked.Increment(ref Changes);
             long planned = it.Size > 0 ? it.Size : 0;
             for (int attempt = 0; ; attempt++) {
                 string err = null; bool full = false, gone = false;
                 try {
-                    string what = CopyOne(it, ref planned);
-                    if (what == "skip") { it.Kind = "Skipped"; Skipped++; Finish(it, planned); return; }
-                    if (what == "cancel") { it.Kind = "Waiting"; it.Percent = 0; it.Note = "Stopped part-way. Press Start to copy it again."; Finish(it, 0); return; }
-                    it.Kind = "Done"; it.Note = ""; it.Percent = 100; Copied++; CopiedBytes += planned; Finish(it, planned);
+                    string what = CopyOne(lane, it, ref planned);
+                    if (what == "skip") { it.Kind = "Skipped"; Interlocked.Increment(ref Skipped); Finish(lane, planned); return; }
+                    if (what == "cancel") { it.Kind = "Waiting"; it.Percent = 0; it.Note = "Stopped part-way. Press Start to copy it again."; Finish(lane, 0); return; }
+                    it.Kind = "Done"; it.Note = ""; it.Percent = 100; Interlocked.Increment(ref Copied); Interlocked.Add(ref CopiedBytes, planned); Finish(lane, planned);
                     return;
                 } catch (CopyError ex) { err = ex.Message; full = ex.DiskFull; gone = ex.NoRetry; }
                 catch (Exception ex) { err = ex.Message; }
                 it.Kind = "Copying";
                 if (full) {
-                    it.Kind = "Failed"; it.Note = err; it.Warn = true; Failed++; Finish(it, planned);
+                    it.Kind = "Failed"; it.Note = err; it.Warn = true; Interlocked.Increment(ref Failed); Finish(lane, planned);
                     PauseReason = "The drive " + Engine.RootOf(it.Dest) + " is full. Make room there, then press Resume (or Stop).";
                     Paused = true;
                     return;
                 }
-                if (gone || attempt >= Retries || Cancel) { it.Kind = "Failed"; it.Note = err; it.Warn = true; Failed++; Finish(it, planned); return; }
+                if (gone || attempt >= Retries || Cancel) { it.Kind = "Failed"; it.Note = err; it.Warn = true; Interlocked.Increment(ref Failed); Finish(lane, planned); return; }
                 for (int s = WaitSeconds; s > 0 && !Cancel; s--) {
                     it.Note = err + "  Trying again in " + s + " s (" + (attempt + 1) + " of " + Retries + ")...";
                     for (int k = 0; k < 10 && !Cancel; k++) Thread.Sleep(100);
                     while (Paused && !Cancel) Thread.Sleep(150);
                 }
-                if (Cancel) { it.Kind = "Waiting"; it.Note = "Stopped. Press Start to copy it again."; Finish(it, 0); return; }
+                if (Cancel) { it.Kind = "Waiting"; it.Note = "Stopped. Press Start to copy it again."; Finish(lane, 0); return; }
                 it.Note = "Trying again...";
             }
         }
 
         // "done", "skip" or "cancel"; throws CopyError when it can't.
-        string CopyOne(CopyItem it, ref long planned) {
+        string CopyOne(Lane lane, CopyItem it, ref long planned) {
             string src = Engine.LongPath(it.Source), dst = Engine.LongPath(it.Dest);
             FileInfo s = new FileInfo(src);
             if (!s.Exists) {
@@ -536,7 +574,7 @@ namespace FileCopierApp {
                 it.Size = s.Length; planned = s.Length;
                 Interlocked.Add(ref TotalBytes, planned - old);
             }
-            CurrentSize = planned;
+            Interlocked.Exchange(ref lane.Size, planned);
             FileInfo d = new FileInfo(dst);
             if (d.Exists) {
                 bool same = Engine.Same(s, d);
@@ -557,9 +595,10 @@ namespace FileCopierApp {
             TryDelete(part);
             uint flags = (NoCacheForBig && s.Length >= 256L * 1024 * 1024) ? COPY_FILE_NO_BUFFERING : 0;
             int cancel = 0;
-            lastDone = 0;
-            Current = it;
+            lane.LastDone = 0;
+            ProgressRoutine routine = (total, done, ss, sd, st, rs, h1, h2, data) => OnProgress(lane, it, total, done);
             bool ok = CopyFileEx(src, part, routine, IntPtr.Zero, ref cancel, flags);
+            GC.KeepAlive(routine);
             if (!ok) {
                 int code = Marshal.GetLastWin32Error();
                 TryDelete(part);
@@ -585,13 +624,11 @@ namespace FileCopierApp {
             return "done";
         }
 
-        uint OnProgress(long total, long done, long streamSize, long streamDone, uint stream, uint reason, IntPtr a, IntPtr b, IntPtr data) {
-            long delta = done - lastDone;
-            if (delta > 0) { Interlocked.Add(ref Transferred, delta); lastDone = done; }
-            Interlocked.Exchange(ref CurrentDone, done);
-            Interlocked.Exchange(ref DoneBytes, finishedBytes + done);
-            CopyItem it = Current;
-            if (it != null && total > 0) it.Percent = done * 100.0 / total;
+        uint OnProgress(Lane lane, CopyItem it, long total, long done) {
+            long delta = done - lane.LastDone;
+            if (delta > 0) { Interlocked.Add(ref Transferred, delta); lane.LastDone = done; }
+            Interlocked.Exchange(ref lane.Done, done);
+            if (total > 0) it.Percent = done * 100.0 / total;
             if (TestDelayMs > 0) Thread.Sleep(TestDelayMs);
             while (Paused && !Cancel) Thread.Sleep(150);
             return Cancel ? PROGRESS_CANCEL : PROGRESS_CONTINUE;
