@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.02] - 2026-12-23
+
+### Changed
+- Bigger windows: the main window (1640 x 1080, made to fit the screen), Help, Settings and the question boxes.
+
 ## [1.01] - 2026-12-23
 
 ### Added

@@ -26,7 +26,7 @@ $ErrorActionPreference = 'Stop'
 # The version lives here and in CHANGELOG.md; Build.cmd stops if they disagree.
 # Two-digit minor: 1.00, 1.01 ... 1.10. The release folder is "File Copier v<version>".
 $script:AppName     = 'File Copier'
-$script:AppVersion  = '1.01'
+$script:AppVersion  = '1.02'
 $script:Description = 'PowerShell/WPF tool for copying the files in a text list of Copy commands, with progress bars'
 $script:Copyright   = 'Copyright (c) 2026 Jason Rhodes'
 $script:RepoUrl     = 'https://github.com/jason4bury/File-Copier'
@@ -267,7 +267,7 @@ function Get-AssetImage {
 # ---------------------------------------------------------------------------
 $script:Settings = [pscustomobject]@{
     Look = 'Dark'; Clash = 0; Retries = 3; WaitSeconds = 5; CompareContents = $false; KeepAwake = $true; NoCacheForBig = $true
-    DrivesAtOnce = $true; Recent = @(); LastFolder = ''; Width = 1320; Height = 900
+    DrivesAtOnce = $true; Recent = @(); LastFolder = ''; Width = 1640; Height = 1080; SizeV = 0
 }
 function Read-Settings {
     if (-not (Test-Path -LiteralPath $script:SettingsPath)) { return }
@@ -568,6 +568,9 @@ $script:AppIcon = Get-AssetImage 'File-Copier.ico'
 #  Help and version history
 # ---------------------------------------------------------------------------
 $script:VersionHistory = @'
+1.02  (23 Dec 2026)
+- Bigger windows: the main window, Help, Settings and the question boxes.
+
 1.01  (23 Dec 2026)
 - Normal copying, no list needed: Copy files... or Copy a folder..., then
   pick where it goes, and it starts copying straight away with the same
@@ -682,7 +685,7 @@ $script:AboutXaml = @'
 $script:HelpXaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" UseLayoutRounding="True"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Width="640" Height="680" MinWidth="440" MinHeight="360" ShowInTaskbar="False"
+        Width="820" Height="860" MinWidth="440" MinHeight="360" ShowInTaskbar="False"
         WindowStartupLocation="CenterOwner" Background="{Page}" Foreground="{Ink}" FontFamily="Segoe UI" FontSize="13">
   <Window.Resources>
   </Window.Resources>
@@ -700,7 +703,7 @@ $script:HelpXaml = @'
 
 $script:AskXaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" UseLayoutRounding="True" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Width="520" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
+        Width="620" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
         Background="{Page}" FontFamily="Segoe UI" FontSize="13" ShowInTaskbar="False">
   <Window.Resources>
   </Window.Resources>
@@ -787,7 +790,7 @@ function Show-Help { Show-TextWindow "$script:AppName - Help" $script:HelpText }
 # ---------------------------------------------------------------------------
 $script:SettingsXaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" UseLayoutRounding="True" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Width="560" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
+        Width="680" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
         Background="{Page}" FontFamily="Segoe UI" FontSize="13" ShowInTaskbar="False">
   <Window.Resources>
   </Window.Resources>
@@ -863,7 +866,7 @@ function Show-Settings {
 $mainXaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" UseLayoutRounding="True"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Width="1320" Height="900" MinWidth="960" MinHeight="600" AllowDrop="True"
+        Width="1640" Height="1080" MinWidth="960" MinHeight="600" AllowDrop="True"
         WindowStartupLocation="CenterScreen" Background="{Page}" Foreground="{Ink}" FontFamily="Segoe UI" FontSize="13">
   <Window.TaskbarItemInfo><TaskbarItemInfo/></Window.TaskbarItemInfo>
   <Window.Resources>
@@ -1090,8 +1093,14 @@ foreach ($n in 'HeaderLogo', 'HeaderVersion', 'HelpBtn', 'AboutBtn', 'SettingsBt
 $window.Title = "$script:AppName v$script:AppVersion"   # name and version, so the title bar always shows which build is running
 $ui.HeaderLogo.Source = Get-AssetImage 'File-Copier.png'
 $ui.HeaderVersion.Text = "v$script:AppVersion"
-$window.Width = [Math]::Max(900, [double]$script:Settings.Width)
-$window.Height = [Math]::Max(560, [double]$script:Settings.Height)
+# v1.02 made the window bigger: a size saved by an older version is brought up to the new one once.
+if ([int]$script:Settings.SizeV -lt 2) {
+    $script:Settings.SizeV = 2
+    $script:Settings.Width = [Math]::Max(1640, [double]$script:Settings.Width); $script:Settings.Height = [Math]::Max(1080, [double]$script:Settings.Height)
+}
+$wa = [Windows.SystemParameters]::WorkArea
+$window.Width = [Math]::Min($wa.Width, [Math]::Max(900, [double]$script:Settings.Width))
+$window.Height = [Math]::Min($wa.Height, [Math]::Max(560, [double]$script:Settings.Height))
 
 foreach ($c in "Skip it if it's the same", 'Always skip it', 'Copy over it if mine is newer', 'Always copy over it') { [void]$ui.ClashBox.Items.Add($c) }
 $ui.ClashBox.SelectedIndex = [int]$script:Settings.Clash
