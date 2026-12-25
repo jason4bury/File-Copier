@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.04] - 2026-12-25
+
+### Changed
+- **Help** names every item on the right-click menu (Open the folder it's copied from or to, Copy the line, Remove from list) and has a new **Settings** part: tries when a copy fails, big files without Windows' cache, byte-by-byte checks, copying to different drives at the same time, keeping the PC awake and the look.
+
 ## [1.03] - 2026-12-23
 
 ### Changed

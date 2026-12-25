@@ -26,7 +26,7 @@ $ErrorActionPreference = 'Stop'
 # The version lives here and in CHANGELOG.md; Build.cmd stops if they disagree.
 # Two-digit minor: 1.00, 1.01 ... 1.10. The release folder is "File Copier v<version>".
 $script:AppName     = 'File Copier'
-$script:AppVersion  = '1.03'
+$script:AppVersion  = '1.04'
 $script:Description = 'PowerShell/WPF tool for copying the files in a text list of Copy commands, with progress bars'
 $script:Copyright   = 'Copyright (c) 2026 Jason Rhodes'
 $script:RepoUrl     = 'https://github.com/jason4bury/File-Copier'
@@ -568,6 +568,10 @@ $script:AppIcon = Get-AssetImage 'File-Copier.ico'
 #  Help and version history
 # ---------------------------------------------------------------------------
 $script:VersionHistory = @'
+1.04  (25 Dec 2026)
+- Help names everything on the right-click menu and has a Settings part
+  (tries, big files, byte checks, drives at once, keep awake, look).
+
 1.03  (23 Dec 2026)
 - Help, Settings and the question boxes are back to their old sizes; only
   the main window stays bigger.
@@ -648,7 +652,14 @@ HOW IT COPIES
 The copying is done the way robocopy does it, using Windows' own copy (the one Explorer and robocopy use). Missing folders are made. Big files (256 MB and over) are copied without Windows' cache, like robocopy /J, which is quicker for big videos. The copy is made under a temporary name (name.fcpart) and only given its real name once it's whole, so a half copy never looks finished. The copy is checked for size; tick "Check every copy byte by byte" in Settings to compare the contents too (slower: it reads both files again).
 
 THE LIST
-Click the counts (Waiting, Copied, Failed...) to show only those. Type in the find box to show only files whose name or folder has those words; the X clears it. Remove (Delete) takes the picked lines out of the list; Clear empties it. Right-click a file to open its folder.
+Click the counts (Waiting, Copied, Failed...) to show only those. Type in the find box to show only files whose name or folder has those words; the X clears it. Remove (Delete) takes the picked lines out of the list; Clear empties it. Right-click a file for: Open the folder it's copied from, Open the folder it's copied to, Copy the line (the Copy line for that file, ready to paste) and Remove from list.
+
+SETTINGS
+- When a copy fails: how many times to try again, and how long to wait each time.
+- Copy big files without Windows' cache (quicker for big videos), and Check every copy byte by byte (safer, slower).
+- Copy to different drives at the same time (on to start with).
+- Keep the PC awake while copying.
+- Look: Dark, Light or Same as Windows. A new look is used the next time File Copier starts.
 
 KEYS
 F1 Help   Ctrl+O Open list   Ctrl+S Save list   F5 Start   Space Pause / Resume   Delete Remove   Ctrl+F Find
