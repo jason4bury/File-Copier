@@ -113,7 +113,7 @@ namespace FileCopierApp {
             if (b.Length >= 2 && b[0] == 0xFF && b[1] == 0xFE) { encodingName = "UTF-16"; return Encoding.Unicode.GetString(b, 2, b.Length - 2); }
             if (b.Length >= 2 && b[0] == 0xFE && b[1] == 0xFF) { encodingName = "UTF-16 BE"; return Encoding.BigEndianUnicode.GetString(b, 2, b.Length - 2); }
             try { string s = new UTF8Encoding(false, true).GetString(b); encodingName = "UTF-8"; return s; }
-            catch (DecoderFallbackException) { }
+            catch (DecoderFallbackException) { }   // not UTF-8: read with the code page below instead
             // Not UTF-8: a .bat or .cmd is read the way cmd reads it (the OEM code page), anything else as Windows' ANSI.
             string ext = Path.GetExtension(path).ToLowerInvariant();
             Encoding e = (ext == ".bat" || ext == ".cmd") ? Encoding.GetEncoding(CultureInfo.CurrentCulture.TextInfo.OEMCodePage) : Encoding.Default;
@@ -309,7 +309,7 @@ namespace FileCopierApp {
                 if (string.IsNullOrEmpty(d)) return -1;
                 ulong a, b, c;
                 if (GetDiskFreeSpaceEx(d.EndsWith("\\") ? d : d + "\\", out a, out b, out c)) return (long)a;
-            } catch { }
+            } catch { }   // free space unknown: -1 below
             return -1;
         }
 
@@ -566,7 +566,7 @@ namespace FileCopierApp {
             FileInfo s = new FileInfo(src);
             if (!s.Exists) {
                 string root = Engine.RootOf(it.Source);
-                bool rootThere = false; try { rootThere = Directory.Exists(root + "\\"); } catch { }
+                bool rootThere = false; try { rootThere = Directory.Exists(root + "\\"); } catch { }   // a drive that can't be checked counts as missing
                 throw new CopyError(rootThere ? "The file to copy can't be found." : "The drive " + root + " can't be found.", false, rootThere);
             }
             if (s.Length != it.Size) {
@@ -660,7 +660,7 @@ namespace FileCopierApp {
         }
 
         static void TryDelete(string p) {
-            try { if (File.Exists(p)) { File.SetAttributes(p, FileAttributes.Normal); File.Delete(p); } } catch { }
+            try { if (File.Exists(p)) { File.SetAttributes(p, FileAttributes.Normal); File.Delete(p); } } catch { }   // best effort: a part-copied file that can't be removed is copied over next time
         }
 
         static CopyError Explain(int code) {

@@ -26,7 +26,7 @@ $ErrorActionPreference = 'Stop'
 # The version lives here and in CHANGELOG.md; Build.cmd stops if they disagree.
 # Two-digit minor: 1.00, 1.01 ... 1.10. The release folder is "File Copier v<version>".
 $script:AppName     = 'File Copier'
-$script:AppVersion  = '1.04'
+$script:AppVersion  = '1.05'
 $script:Description = 'PowerShell/WPF tool for copying the files in a text list of Copy commands, with progress bars'
 $script:Copyright   = 'Copyright (c) 2026 Jason Rhodes'
 $script:RepoUrl     = 'https://github.com/jason4bury/File-Copier'
@@ -174,7 +174,7 @@ namespace HomeTools {
                 string start = NearestFolder(string.IsNullOrEmpty(SelectedPath) ? InitialDirectory : SelectedPath);
                 if (start != null) {
                     try { Guid g = typeof(IShellItem).GUID; IShellItem item; SHCreateItemFromParsingName(start, IntPtr.Zero, ref g, out item); dlg.SetFolder(item); }
-                    catch (Exception) { }
+                    catch (Exception) { }  // best effort: the picker opens in its usual folder instead
                 }
                 if (dlg.Show(OwnerHandle(owner)) != 0) { return Result("Cancel"); }
                 IShellItem result;
@@ -196,7 +196,7 @@ namespace HomeTools {
                     if (Directory.Exists(p)) { return p; }
                     p = Path.GetDirectoryName(p);
                 }
-            } catch (Exception) { }
+            } catch (Exception) { }  // best effort: a path Windows can't check has no nearest folder
             return null;
         }
 
@@ -212,7 +212,7 @@ namespace HomeTools {
                         return (IntPtr)helper.GetProperty("Handle").GetValue(w, null);
                     }
                 }
-            } catch (Exception) { }
+            } catch (Exception) { }  // best effort: the active window is used as the owner instead
             return GetActiveWindow();
         }
 
@@ -293,7 +293,7 @@ function Test-DarkLook {
         'Light' { return $false }
         'System' {
             try { return ([int](Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -Name AppsUseLightTheme -ErrorAction Stop).AppsUseLightTheme -eq 0) }
-            catch { return $false }
+            catch { return $false }   # no setting means Windows' light default
         }
         default { return $true }
     }
@@ -568,6 +568,10 @@ $script:AppIcon = Get-AssetImage 'File-Copier.ico'
 #  Help and version history
 # ---------------------------------------------------------------------------
 $script:VersionHistory = @'
+1.05  (26 Dec 2026)
+- If something goes wrong when you click a button or press a key, File
+  Copier says so and keeps going, instead of closing.
+
 1.04  (25 Dec 2026)
 - Help names everything on the right-click menu and has a Settings part
   (tries, big files, byte checks, drives at once, keep awake, look).
@@ -768,6 +772,15 @@ function Show-Ask {
     return [string]$w.Tag
 }
 
+function Invoke-Safely([scriptblock]$Action) {
+    <# Runs a click or key handler. If it goes wrong, File Copier says so and writes the log, instead of closing. #>
+    try { & $Action }
+    catch {
+        Write-AppLog "Error: $($_.Exception.Message) $($_.InvocationInfo.PositionMessage)"
+        [void](Show-Ask 'Something went wrong' $_.Exception.Message @('OK'))
+    }
+}
+
 function Show-About {
     <# The About box (house style): logo, name, version, description, where the data is, repo, copyright and licence. #>
     $w = New-XamlWindow $script:AboutXaml -Owner $window
@@ -779,12 +792,12 @@ function Show-About {
     $w.FindName('AboutData').Text        = "Settings and log: $script:DataDir"
     $w.FindName('AboutRepoText').Text    = $script:RepoUrl
     $w.FindName('AboutRepo').NavigateUri = [Uri]$script:RepoUrl
-    $w.FindName('AboutRepo').Add_RequestNavigate({ param($s, $e) Start-Process $e.Uri.AbsoluteUri; $e.Handled = $true })
+    $w.FindName('AboutRepo').Add_RequestNavigate({ param($s, $e) Invoke-Safely { Start-Process $e.Uri.AbsoluteUri; $e.Handled = $true } })
     $w.FindName('AboutCopyright').Text   = "$script:Copyright  ·  MIT licence"
     $blocks = $script:VersionHistory.Trim() -split "`r?`n\s*`r?`n"
     $w.FindName('AboutNewTitle').Text    = "What's new in $script:AppVersion"
     $w.FindName('AboutHistory').Text     = (($blocks[0] -split "`r?`n") | Select-Object -Skip 1) -join "`n"
-    $w.FindName('AboutHistoryBtn').Add_Click({ Show-TextWindow "$script:AppName - Version history" $script:VersionHistory -Mono -Owner ([Windows.Window]::GetWindow($this)) })
+    $w.FindName('AboutHistoryBtn').Add_Click({ Invoke-Safely { Show-TextWindow "$script:AppName - Version history" $script:VersionHistory -Mono -Owner ([Windows.Window]::GetWindow($this)) } })
     $w.FindName('AboutClose').Add_Click({ [Windows.Window]::GetWindow($this).Close() })
     [void]$w.ShowDialog()
 }
@@ -856,7 +869,7 @@ function Show-Settings {
     $w.FindName('SetDrives').IsChecked = [bool]$script:Settings.DrivesAtOnce
     switch ($script:Settings.Look) { 'Light' { $w.FindName('LookLight').IsChecked = $true } 'System' { $w.FindName('LookSystem').IsChecked = $true } default { $w.FindName('LookDark').IsChecked = $true } }
     $w.FindName('SetCancel').Add_Click({ [Windows.Window]::GetWindow($this).Close() })
-    $w.FindName('SetSave').Add_Click({
+    $w.FindName('SetSave').Add_Click({ Invoke-Safely {
         $win = [Windows.Window]::GetWindow($this)
         $script:Settings.Retries = [int]$win.FindName('SetRetries').SelectedItem
         $script:Settings.WaitSeconds = @(5, 10, 30, 60)[[Math]::Max(0, $win.FindName('SetWait').SelectedIndex)]
@@ -871,7 +884,7 @@ function Show-Settings {
         if ($script:Settings.Look -ne $script:StartLook) { $msg += ' The new look is used the next time File Copier starts.' }
         Set-Status $msg
         $win.Close()
-    })
+    } })
     [void]$w.ShowDialog()
 }
 
@@ -1204,13 +1217,13 @@ function Show-RecentMenu {
         $there = Test-Path -LiteralPath $p
         $mi.Header = "$(Split-Path -Leaf $p)   ($(Split-Path -Parent $p))$(if (-not $there) { '  - not there now' })"
         $mi.Tag = $p; $mi.IsEnabled = $there
-        $mi.Add_Click({ Open-ListAsk ([string]$this.Tag) })
+        $mi.Add_Click({ Invoke-Safely { Open-ListAsk ([string]$this.Tag) } })
         [void]$m.Items.Add($mi)
     }
     if ($recent.Count) {
         [void]$m.Items.Add((New-Object Windows.Controls.Separator))
         $mi = New-Object Windows.Controls.MenuItem; $mi.Header = 'Clear this list'
-        $mi.Add_Click({ $script:Settings.Recent = @(); Save-Settings; Set-Status 'Cleared the recent lists.' })
+        $mi.Add_Click({ Invoke-Safely { $script:Settings.Recent = @(); Save-Settings; Set-Status 'Cleared the recent lists.' } })
         [void]$m.Items.Add($mi)
     }
     $m.PlacementTarget = $ui.RecentBtn; $m.Placement = 'Bottom'; $m.IsOpen = $true
@@ -1477,7 +1490,7 @@ function Resume-Unfinished {
     $items = @($u.Items | Where-Object { $_.Source -and $_.Dest })
     if ($items.Count -eq 0) { Remove-Unfinished; return }
     $bytes = [long]0; foreach ($i in $items) { if ([long]$i.Size -gt 0) { $bytes += [long]$i.Size } }
-    $when = try { ([DateTime]$u.Saved).ToString('d MMM \a\t HH:mm') } catch { 'last time' }
+    $when = try { ([DateTime]$u.Saved).ToString('d MMM \a\t HH:mm') } catch { 'last time' }   # an odd saved date just reads 'last time'
     $from = if ($u.List) { " from $(Split-Path -Leaf $u.List)" } else { '' }
     $a = Show-Ask 'Carry on copying?' "The copying$from stopped part-way ($when). $($items.Count) file$(if ($items.Count -ne 1) { 's' }) ($(Format-Size $bytes)) weren't copied yet.`n`nFiles that were already copied are skipped, and a file that was part-way is copied again from the start." @('Carry on copying', 'Show them in the list', 'Forget it')
     if ($a -ne 'Carry on copying' -and $a -ne 'Show them in the list') { Remove-Unfinished; Set-Status 'Forgot the unfinished copying.'; return }
@@ -1667,16 +1680,16 @@ function Open-ListAsk([string]$Path) {
     Open-List $Path -Add:$add
 }
 
-$ui.OpenBtn.Add_Click({ $p = Select-ListFile; if ($p) { Open-ListAsk $p } })
-$ui.AddBtn.Add_Click({
+$ui.OpenBtn.Add_Click({ Invoke-Safely { $p = Select-ListFile; if ($p) { Open-ListAsk $p } } })
+$ui.AddBtn.Add_Click({ Invoke-Safely {
     $dlg = New-Object Microsoft.Win32.OpenFileDialog
     $dlg.Title = 'Pick the files to copy'; $dlg.Multiselect = $true; $dlg.Filter = 'All files (*.*)|*.*'
     if ($dlg.ShowDialog($window)) { Add-Paths $dlg.FileNames }
-})
-$ui.RecentBtn.Add_Click({ Show-RecentMenu })
+} })
+$ui.RecentBtn.Add_Click({ Invoke-Safely { Show-RecentMenu } })
 foreach ($n in 'Do nothing', 'Play a sound', 'Sleep the PC', 'Shut down the PC') { [void]$ui.DoneBox.Items.Add($n) }
 $ui.DoneBox.SelectedIndex = 0   # never remembered: Shut down is picked fresh each time
-$ui.AddFolderBtn.Add_Click({
+$ui.AddFolderBtn.Add_Click({ Invoke-Safely {
     $dlg = New-Object HomeTools.FolderDialog
     $dlg.Description = 'Pick the folder to copy'
     $dlg.OkButtonLabel = 'Copy this folder'
@@ -1684,11 +1697,11 @@ $ui.AddFolderBtn.Add_Click({
     if ($dlg.ShowDialog($window) -ne 'OK') { return }
     $script:Settings | Add-Member -NotePropertyName LastSource -NotePropertyValue $dlg.SelectedPath -Force
     Add-Paths @($dlg.SelectedPath)
-})
-$ui.SaveBtn.Add_Click({ Save-List })
-$ui.CheckBtn.Add_Click({ Start-Check })
-$ui.RemoveBtn.Add_Click({ Remove-Picked })
-$ui.ClearBtn.Add_Click({
+} })
+$ui.SaveBtn.Add_Click({ Invoke-Safely { Save-List } })
+$ui.CheckBtn.Add_Click({ Invoke-Safely { Start-Check } })
+$ui.RemoveBtn.Add_Click({ Invoke-Safely { Remove-Picked } })
+$ui.ClearBtn.Add_Click({ Invoke-Safely {
     $pending = @($script:Items | Where-Object { $_.Kind -eq 'Waiting' -or $_.Kind -eq 'Failed' }).Count
     if ($pending) {
         if ((Show-Ask 'Clear the list?' "$pending file$(if ($pending -ne 1) { 's are' } else { ' is' }) not copied yet. Nothing is deleted from your drives." @('Clear', 'Cancel')) -ne 'Clear') { return }
@@ -1697,23 +1710,23 @@ $ui.ClearBtn.Add_Click({
     $window.TaskbarItemInfo.ProgressState = 'None'
     Set-Status 'The list is empty.'
     Update-View
-})
-$ui.StartBtn.Add_Click({ Start-Copy })
-$ui.PauseBtn.Add_Click({ Switch-Pause })
-$ui.StopBtn.Add_Click({ Stop-Copy })
-$ui.RetryBtn.Add_Click({ Start-Retry })
-$ui.HelpBtn.Add_Click({ Show-Help })
-$ui.AboutBtn.Add_Click({ Show-About })
-$ui.SettingsBtn.Add_Click({ Show-Settings })
-$ui.ClashBox.Add_SelectionChanged({
+} })
+$ui.StartBtn.Add_Click({ Invoke-Safely { Start-Copy } })
+$ui.PauseBtn.Add_Click({ Invoke-Safely { Switch-Pause } })
+$ui.StopBtn.Add_Click({ Invoke-Safely { Stop-Copy } })
+$ui.RetryBtn.Add_Click({ Invoke-Safely { Start-Retry } })
+$ui.HelpBtn.Add_Click({ Invoke-Safely { Show-Help } })
+$ui.AboutBtn.Add_Click({ Invoke-Safely { Show-About } })
+$ui.SettingsBtn.Add_Click({ Invoke-Safely { Show-Settings } })
+$ui.ClashBox.Add_SelectionChanged({ Invoke-Safely {
     $script:Settings.Clash = [int]$ui.ClashBox.SelectedIndex; Save-Settings
     if ($window.IsLoaded -and $script:Items.Count -gt 0) { Start-Check }
-})
-$ui.List.Add_SelectionChanged({ Update-Buttons })
-$ui.FindBox.Add_TextChanged({ $ui.FindHint.Visibility = if ($ui.FindBox.Text) { 'Collapsed' } else { 'Visible' }; Update-Filter })
-$ui.FindClear.Add_Click({ $ui.FindBox.Clear(); $ui.FindBox.Focus() | Out-Null })
+} })
+$ui.List.Add_SelectionChanged({ Invoke-Safely { Update-Buttons } })
+$ui.FindBox.Add_TextChanged({ Invoke-Safely { $ui.FindHint.Visibility = if ($ui.FindBox.Text) { 'Collapsed' } else { 'Visible' }; Update-Filter } })
+$ui.FindClear.Add_Click({ Invoke-Safely { $ui.FindBox.Clear(); $ui.FindBox.Focus() | Out-Null } })
 foreach ($rb in 'ShowAll', 'ShowWaiting', 'ShowDone', 'ShowSkipped', 'ShowFailed', 'ShowProblem') {
-    $ui[$rb].Add_Checked({ $script:ShowKind = [string]$this.Tag; Update-Filter })
+    $ui[$rb].Add_Checked({ Invoke-Safely { $script:ShowKind = [string]$this.Tag; Update-Filter } })
 }
 
 function Get-Picked { return @($ui.List.SelectedItems | ForEach-Object { $_ }) }
@@ -1755,39 +1768,39 @@ function Open-Folder([string]$Path) {
     while ($d -and -not (Test-Path -LiteralPath $d)) { $d = Split-Path -Parent $d }
     if ($d) { Start-Process explorer.exe -ArgumentList "`"$d`"" } else { Set-Status "Can't find the folder for $Path" }
 }
-$ui.MenuOpenSource.Add_Click({ $p = Get-Picked; if ($p) { Open-Folder $p[0].Source } })
-$ui.MenuOpenDest.Add_Click({ $p = Get-Picked; if ($p) { Open-Folder $p[0].Dest } })
-$ui.MenuCopyLine.Add_Click({
+$ui.MenuOpenSource.Add_Click({ Invoke-Safely { $p = Get-Picked; if ($p) { Open-Folder $p[0].Source } } })
+$ui.MenuOpenDest.Add_Click({ Invoke-Safely { $p = Get-Picked; if ($p) { Open-Folder $p[0].Dest } } })
+$ui.MenuCopyLine.Add_Click({ Invoke-Safely {
     $p = Get-Picked
     if ($p) { [Windows.Clipboard]::SetText((($p | ForEach-Object { if ($_.Source) { "Copy `"$($_.Source)`" `"$($_.Dest)`"" } else { $_.Raw } }) -join "`r`n")); Set-Status 'Copied the line to the clipboard.' }
-})
-$ui.MenuRemove.Add_Click({ Remove-Picked })
-$ui.List.Add_ContextMenuOpening({
+} })
+$ui.MenuRemove.Add_Click({ Invoke-Safely { Remove-Picked } })
+$ui.List.Add_ContextMenuOpening({ Invoke-Safely {
     $p = Get-Picked
     $ui.MenuOpenSource.IsEnabled = $p.Count -gt 0 -and [bool]$p[0].Source
     $ui.MenuOpenDest.IsEnabled = $p.Count -gt 0 -and [bool]$p[0].Dest
     $ui.MenuCopyLine.IsEnabled = $p.Count -gt 0
     $ui.MenuRemove.IsEnabled = $p.Count -gt 0 -and -not $script:Copier.Running
-})
+} })
 
 # Drag and drop: a .txt / .bat / .cmd opens as a list; other files and folders are added to copy.
 $window.Add_DragOver({
-    param($s, $e)
+    param($s, $e) Invoke-Safely {
     $e.Effects = if ($e.Data.GetDataPresent([Windows.DataFormats]::FileDrop) -and -not $script:Copier.Running -and -not $script:Busy) { 'Copy' } else { 'None' }
     $e.Handled = $true
-})
+} })
 $window.Add_Drop({
-    param($s, $e)
+    param($s, $e) Invoke-Safely {
     if (-not $e.Data.GetDataPresent([Windows.DataFormats]::FileDrop)) { return }
     $paths = [string[]]$e.Data.GetData([Windows.DataFormats]::FileDrop)
     $lists = @($paths | Where-Object { (Test-Path -LiteralPath $_ -PathType Leaf) -and ([IO.Path]::GetExtension($_) -in '.txt', '.bat', '.cmd') })
     $window.Activate() | Out-Null
     if ($lists.Count -eq 1 -and $paths.Count -eq 1) { Open-ListAsk $lists[0]; return }
     Add-Paths $paths
-})
+} })
 
 $window.Add_PreviewKeyDown({
-    param($s, $e)
+    param($s, $e) Invoke-Safely {
     $ctrl = [Windows.Input.Keyboard]::Modifiers -band [Windows.Input.ModifierKeys]::Control
     $inBox = $e.OriginalSource -is [Windows.Controls.TextBox]
     switch ($e.Key) {
@@ -1800,10 +1813,10 @@ $window.Add_PreviewKeyDown({
         'Delete' { if (-not $inBox -and $ui.RemoveBtn.IsEnabled) { Remove-Picked; $e.Handled = $true } }
         'Escape' { if ($inBox -and $ui.FindBox.Text) { $ui.FindBox.Clear(); $e.Handled = $true } }
     }
-})
+} })
 
 $window.Add_Closing({
-    param($s, $e)
+    param($s, $e) Invoke-Safely {
     if ($script:Copier.Running) {
         $a = Show-Ask 'Stop copying and close?' 'The file being copied now is thrown away (the original is never touched). Next time File Copier starts, it offers to carry on from here.' @('Stop and close', 'Keep copying')
         if ($a -ne 'Stop and close') { $e.Cancel = $true; return }
@@ -1815,15 +1828,15 @@ $window.Add_Closing({
     if ($window.WindowState -eq 'Normal') { $script:Settings.Width = [int]$window.ActualWidth; $script:Settings.Height = [int]$window.ActualHeight }
     Save-Settings
     $script:Timer.Stop()
-})
+} })
 
-$window.Add_Loaded({
+$window.Add_Loaded({ Invoke-Safely {
     $script:Timer.Start()
     Update-View
     Set-Status 'Open a list of Copy lines (Ctrl+O), use Copy files... or Copy a folder..., or drag files onto the window.'
     if ($env:FILE_COPIER_TEST_SCRIPT -and (Test-Path -LiteralPath $env:FILE_COPIER_TEST_SCRIPT)) { . $env:FILE_COPIER_TEST_SCRIPT }
     if ($script:StartList) { Open-List $script:StartList } else { Resume-Unfinished }
-})
+} })
 
 try {
     Write-AppLog "Started v$script:AppVersion from $script:ProgramDir"
