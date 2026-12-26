@@ -26,7 +26,7 @@ $ErrorActionPreference = 'Stop'
 # The version lives here and in CHANGELOG.md; Build.cmd stops if they disagree.
 # Two-digit minor: 1.00, 1.01 ... 1.10. The release folder is "File Copier v<version>".
 $script:AppName     = 'File Copier'
-$script:AppVersion  = '1.05'
+$script:AppVersion  = '1.06'
 $script:Description = 'PowerShell/WPF tool for copying the files in a text list of Copy commands, with progress bars'
 $script:Copyright   = 'Copyright (c) 2026 Jason Rhodes'
 $script:RepoUrl     = 'https://github.com/jason4bury/File-Copier'
@@ -311,7 +311,7 @@ $script:Palette = if ($script:Dark) {
     @{ Page = '#F3F4F6'; Header = '#FFFFFF'; Card = '#FFFFFF'; Card2 = '#E8EAED'; Line = '#D6DAE0'; Ink = '#1F2430'; Soft = '#5A6072'
        Accent = '#4A515C'; AccentHover = '#3A4049'; AccentInk = '#FFFFFF'; AccentText = '#3A4049'; Highlight = '#5E6A7A'; Select = '#E1E5EA'
        Bad = '#B3261E'; Good = '#2E7D32'; BadBack = '#FBE9E8'
-       ScrollThumb = '#C9CDD8'; ScrollThumbHover = '#8A90A2'; ScrollThumbDrag = '#5A6072' }
+       ScrollThumb = '#83899B'; ScrollThumbHover = '#6B7183'; ScrollThumbDrag = '#4F5566' }
 }
 $script:BrushConv = New-Object Windows.Media.BrushConverter
 function Get-Brush([string]$Key) { return $script:BrushConv.ConvertFromString($script:Palette[$Key]) }
@@ -568,6 +568,10 @@ $script:AppIcon = Get-AssetImage 'File-Copier.ico'
 #  Help and version history
 # ---------------------------------------------------------------------------
 $script:VersionHistory = @'
+1.06  (26 Dec 2026)
+- Easier-to-see scrollbars in the light look: the scrollbar handle is
+  now a darker shade. The dark look is unchanged.
+
 1.05  (26 Dec 2026)
 - If something goes wrong when you click a button or press a key, File
   Copier says so and keeps going, instead of closing.
