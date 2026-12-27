@@ -26,7 +26,7 @@ $ErrorActionPreference = 'Stop'
 # The version lives here and in CHANGELOG.md; Build.cmd stops if they disagree.
 # Two-digit minor: 1.00, 1.01 ... 1.10. The release folder is "File Copier v<version>".
 $script:AppName     = 'File Copier'
-$script:AppVersion  = '1.06'
+$script:AppVersion  = '1.07'
 $script:Description = 'PowerShell/WPF tool for copying the files in a text list of Copy commands, with progress bars'
 $script:Copyright   = 'Copyright (c) 2026 Jason Rhodes'
 $script:RepoUrl     = 'https://github.com/jason4bury/File-Copier'
@@ -615,27 +615,27 @@ $script:VersionHistory = @'
 '@
 
 $script:HelpText = @'
-WHAT IT DOES
+=== Getting started
+## What it does
 File Copier reads a text file of Copy lines, like the ones you'd put in a .bat file, and copies every file for you, with a bar for the whole list and a bar for the file being copied.
-
-A LIST LOOKS LIKE THIS
-    Copy "D:\Videos\Video one.mp4" "E:\Backup\Videos\Video one.mp4"
-    Copy "D:\Videos\Video two.mp4" "E:\Backup\Videos\"
-One line for each file, both paths in quotes. If the second path ends with \ (or is a folder that's already there) the file keeps its own name. Xcopy and Robocopy lines are read too, and so are wildcards (*.mp4). Blank lines, rem, echo and @echo off are passed over. Any other line is shown in red as "Can't read", with the reason, and is never copied.
-
-COPYING WITHOUT A LIST
+## A list looks like this
+Copy "D:\Videos\Video one.mp4" "E:\Backup\Videos\Video one.mp4"
+Copy "D:\Videos\Video two.mp4" "E:\Backup\Videos\"
+- One line for each file, both paths in quotes. If the second path ends with \ (or is a folder that's already there) the file keeps its own name.
+- Xcopy and Robocopy lines are read too, and so are wildcards (*.mp4).
+- Blank lines, rem, echo and @echo off are passed over. Any other line is shown in red as "Can't read", with the reason, and is never copied.
+## Getting a list in
+- Open list... (Ctrl+O), or drag the .txt, .bat or .cmd file onto the window. The arrow next to Open list... has the last 10 lists you opened.
+- Save list... writes the list back out as Copy lines.
+## Copying without a list
 - Copy files... picks one or more files; Copy a folder... picks a folder (with everything in it). Then pick where they go and the copying starts straight away, with the same bars, Pause and Stop.
 - Dragging files or folders onto the window does the same.
 - If the list already has files waiting, they're copied in the same run.
 
-GETTING A LIST IN
-- Open list... (Ctrl+O), or drag the .txt, .bat or .cmd file onto the window. The arrow next to Open list... has the last 10 lists you opened.
-- Save list... writes the list back out as Copy lines.
-
-CHECKING FIRST
+=== Copying
+## Checking first
 As soon as a list is opened, File Copier looks at every file: is it there, how big is it, is a copy already at the other end, and is there room on each drive. Anything to know about shows under the file, and a red box says if a drive is short of room. Check again looks once more (after plugging a drive in, say).
-
-COPYING
+## Copying
 - Start (F5) copies every file that's waiting, from the top.
 - Pause stops where it is, part-way through a file if need be. Resume carries on from the same spot.
 - Stop ends the run. A file that was part-way is thrown away (the original is never touched) and goes back to waiting.
@@ -645,32 +645,38 @@ COPYING
 - At the end you get a summary of what was copied, skipped and failed. Retry failed has another go at the failed ones.
 - When done (by Start): do nothing, play a sound, sleep the PC or shut it down. Sleep and Shut down count down 60 seconds first, with Cancel. It goes back to Do nothing each time File Copier starts.
 - Copying to more than one drive? Each drive gets its own bar and they copy at the same time (files for the same drive still go one at a time). Turn it off in Settings if you'd rather one at a time.
-
-IF IT STOPS PART-WAY
+## If it stops part-way
 If the PC restarts, the power goes or File Copier is closed while copying, the next time it starts it offers to carry on with the files not copied yet. Files already copied are skipped; the one that was part-way is copied again from the start. Pressing Stop, or a run that finishes, doesn't count: nothing is offered then.
-
-FILES THAT ARE ALREADY THERE
+## Files that are already there
 Pick what happens in the drop-down above the list:
 - Skip if it's the same (the usual): same size and date means it's skipped; a different file is copied over.
 - Always skip: never copies over anything.
 - Copy over it if mine is newer.
 - Always copy over it.
+## How it copies
+The copying is done the way robocopy does it, using Windows' own copy (the one Explorer and robocopy use). Missing folders are made.
+- Big files (256 MB and over) are copied without Windows' cache, like robocopy /J, which is quicker for big videos.
+- The copy is made under a temporary name (name.fcpart) and only given its real name once it's whole, so a half copy never looks finished.
+- The copy is checked for size; tick "Check every copy byte by byte" in Settings to compare the contents too (slower: it reads both files again).
 
-HOW IT COPIES
-The copying is done the way robocopy does it, using Windows' own copy (the one Explorer and robocopy use). Missing folders are made. Big files (256 MB and over) are copied without Windows' cache, like robocopy /J, which is quicker for big videos. The copy is made under a temporary name (name.fcpart) and only given its real name once it's whole, so a half copy never looks finished. The copy is checked for size; tick "Check every copy byte by byte" in Settings to compare the contents too (slower: it reads both files again).
-
-THE LIST
-Click the counts (Waiting, Copied, Failed...) to show only those. Type in the find box to show only files whose name or folder has those words; the X clears it. Remove (Delete) takes the picked lines out of the list; Clear empties it. Right-click a file for: Open the folder it's copied from, Open the folder it's copied to, Copy the line (the Copy line for that file, ready to paste) and Remove from list.
-
-SETTINGS
+=== More
+## The list
+- Click the counts (Waiting, Copied, Failed...) to show only those.
+- Type in the find box to show only files whose name or folder has those words; the X clears it.
+- Remove (Delete) takes the picked lines out of the list; Clear empties it.
+- Right-click a file for: Open the folder it's copied from, Open the folder it's copied to, Copy the line (the Copy line for that file, ready to paste) and Remove from list.
+## Settings
 - When a copy fails: how many times to try again, and how long to wait each time.
 - Copy big files without Windows' cache (quicker for big videos), and Check every copy byte by byte (safer, slower).
 - Copy to different drives at the same time (on to start with).
 - Keep the PC awake while copying.
 - Look: Dark, Light or Same as Windows. A new look is used the next time File Copier starts.
-
-KEYS
-F1 Help   Ctrl+O Open list   Ctrl+S Save list   F5 Start   Space Pause / Resume   Delete Remove   Ctrl+F Find
+## Keys
+- F1: Help.
+- Ctrl+O: Open list. Ctrl+S: Save list.
+- F5: Start. Space: Pause / Resume.
+- Delete: Remove.
+- Ctrl+F: Find.
 '@
 
 $script:AboutXaml = @'
@@ -815,80 +821,80 @@ function Show-TextWindow {
     $w.FindName('HelpClose').Add_Click({ [Windows.Window]::GetWindow($this).Close() })
     [void]$w.ShowDialog()
 }
-function Show-Help { Show-TextWindow "$script:AppName - Help" $script:HelpText }
-
-# ---------------------------------------------------------------------------
-#  Settings window
-# ---------------------------------------------------------------------------
-$script:SettingsXaml = @'
-<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" UseLayoutRounding="True" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Width="560" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
-        Background="{Page}" FontFamily="Segoe UI" FontSize="13" ShowInTaskbar="False">
+function Show-Help {
+    <# Help, one page per topic (buttons along the top). -Topic opens a page, such as More. #>
+    param([string]$Topic = 'Getting started', $Owner = $script:Window)
+    $x = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="1100" Height="880" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        FontFamily="Segoe UI" FontSize="14.5" Background="{Card}" Foreground="{Ink}">
   <Window.Resources>
   </Window.Resources>
-  <StackPanel Margin="16" Background="{Page}">
-    <Border Background="{Card}" CornerRadius="16" Padding="22,18">
-      <StackPanel>
-        <TextBlock Text="When a copy fails" FontSize="15" FontWeight="SemiBold"/>
-        <TextBlock Text="A NAS or USB drive that drops out for a moment usually comes back. File Copier waits, then tries that file again before it moves on." Foreground="{Soft}" TextWrapping="Wrap" Margin="0,4,0,10"/>
-        <StackPanel Orientation="Horizontal">
-          <TextBlock Text="Try again" VerticalAlignment="Center" Margin="0,0,10,0"/>
-          <ComboBox x:Name="SetRetries" Width="90"/>
-          <TextBlock Text="times, waiting" VerticalAlignment="Center" Margin="10,0,10,0"/>
-          <ComboBox x:Name="SetWait" Width="110"/>
-          <TextBlock Text="each time" VerticalAlignment="Center" Margin="10,0,0,0"/>
-        </StackPanel>
-        <TextBlock Text="Copying" FontSize="15" FontWeight="SemiBold" Margin="0,20,0,8"/>
-        <CheckBox x:Name="SetNoCache" Margin="0,0,0,8"><TextBlock TextWrapping="Wrap" Text="Copy big files (256 MB and over) without Windows' cache, like robocopy /J. Quicker for big videos."/></CheckBox>
-        <CheckBox x:Name="SetCompare" Margin="0,0,0,8"><TextBlock TextWrapping="Wrap" Text="Check every copy byte by byte against the original. Safer, but slower: it reads both files again."/></CheckBox>
-        <CheckBox x:Name="SetDrives" Margin="0,0,0,8"><TextBlock TextWrapping="Wrap" Text="Copy to different drives at the same time. Quicker when a list goes to more than one drive; files for the same drive still go one at a time."/></CheckBox>
-        <CheckBox x:Name="SetAwake"><TextBlock TextWrapping="Wrap" Text="Keep the PC awake while copying"/></CheckBox>
-        <TextBlock Text="Look" FontSize="15" FontWeight="SemiBold" Margin="0,20,0,8"/>
-        <StackPanel Orientation="Horizontal">
-          <RadioButton x:Name="LookDark" Content="Dark" GroupName="L" Margin="0,0,20,0"/>
-          <RadioButton x:Name="LookLight" Content="Light" GroupName="L" Margin="0,0,20,0"/>
-          <RadioButton x:Name="LookSystem" Content="Same as Windows" GroupName="L"/>
-        </StackPanel>
-        <TextBlock x:Name="LookNote" Text="A new look is used the next time File Copier starts." Foreground="{Soft}" FontSize="12" Margin="0,6,0,0"/>
-      </StackPanel>
+  <DockPanel Margin="24,18,24,16">
+    <WrapPanel x:Name="HelpTabs" DockPanel.Dock="Top" Margin="0,0,0,14"/>
+    <Button x:Name="HelpClose" DockPanel.Dock="Bottom" Content="Close" HorizontalAlignment="Right" MinWidth="80" Margin="0,14,0,0" IsCancel="True" IsDefault="True"/>
+    <Border BorderBrush="{Line}" BorderThickness="0,1,0,0" Padding="0,10,0,0">
+      <ScrollViewer x:Name="HelpScroll" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="HelpHost" Margin="0,0,14,0" MaxWidth="880" HorizontalAlignment="Left"/></ScrollViewer>
     </Border>
-    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
-      <Button x:Name="SetSave" Content="Save" MinWidth="90" Style="{StaticResource Primary}" IsDefault="True"/>
-      <Button x:Name="SetCancel" Content="Cancel" MinWidth="90" Margin="8,0,0,0" IsCancel="True"/>
-    </StackPanel>
-  </StackPanel>
+  </DockPanel>
 </Window>
 '@
-
-function Show-Settings {
-    $w = New-XamlWindow $script:SettingsXaml -Owner $window
-    $w.Title = "$script:AppName - Settings"
-    $r = $w.FindName('SetRetries'); foreach ($n in 0, 1, 2, 3, 5, 10) { [void]$r.Items.Add([string]$n) }
-    $r.SelectedItem = [string][int]$script:Settings.Retries; if ($r.SelectedIndex -lt 0) { $r.SelectedItem = '3' }
-    $wt = $w.FindName('SetWait'); foreach ($n in '5 seconds', '10 seconds', '30 seconds', '1 minute') { [void]$wt.Items.Add($n) }
-    $wt.SelectedIndex = switch ([int]$script:Settings.WaitSeconds) { 10 { 1 } 30 { 2 } 60 { 3 } default { 0 } }
-    $w.FindName('SetNoCache').IsChecked = [bool]$script:Settings.NoCacheForBig
-    $w.FindName('SetCompare').IsChecked = [bool]$script:Settings.CompareContents
-    $w.FindName('SetAwake').IsChecked = [bool]$script:Settings.KeepAwake
-    $w.FindName('SetDrives').IsChecked = [bool]$script:Settings.DrivesAtOnce
-    switch ($script:Settings.Look) { 'Light' { $w.FindName('LookLight').IsChecked = $true } 'System' { $w.FindName('LookSystem').IsChecked = $true } default { $w.FindName('LookDark').IsChecked = $true } }
-    $w.FindName('SetCancel').Add_Click({ [Windows.Window]::GetWindow($this).Close() })
-    $w.FindName('SetSave').Add_Click({ Invoke-Safely {
-        $win = [Windows.Window]::GetWindow($this)
-        $script:Settings.Retries = [int]$win.FindName('SetRetries').SelectedItem
-        $script:Settings.WaitSeconds = @(5, 10, 30, 60)[[Math]::Max(0, $win.FindName('SetWait').SelectedIndex)]
-        $script:Settings.NoCacheForBig = [bool]$win.FindName('SetNoCache').IsChecked
-        $script:Settings.CompareContents = [bool]$win.FindName('SetCompare').IsChecked
-        $script:Settings.KeepAwake = [bool]$win.FindName('SetAwake').IsChecked
-        $script:Settings.DrivesAtOnce = [bool]$win.FindName('SetDrives').IsChecked
-        $script:Settings.Look = if ($win.FindName('LookLight').IsChecked) { 'Light' } elseif ($win.FindName('LookSystem').IsChecked) { 'System' } else { 'Dark' }
-        Save-Settings
-        $msg = 'Settings saved.'
-        if ($script:Copier.Running) { $msg += ' They apply from the next Start.' }
-        if ($script:Settings.Look -ne $script:StartLook) { $msg += ' The new look is used the next time File Copier starts.' }
-        Set-Status $msg
-        $win.Close()
-    } })
+    $w = New-XamlWindow $x $Owner
+    $w.Title = "$script:AppName Help"
+    $pages = [ordered]@{}
+    $name = ''
+    foreach ($line in ($script:HelpText -split "`r?`n")) {
+        if ($line -match '^=== (.+)$') { $name = $Matches[1]; $pages[$name] = New-Object System.Collections.Generic.List[string]; continue }
+        if ($name) { $pages[$name].Add($line) }
+    }
+    $state = @{ Window = $w; Pages = $pages; Host = $w.FindName('HelpHost'); Scroll = $w.FindName('HelpScroll'); Tabs = $w.FindName('HelpTabs'); Buttons = @{} }
+    $state.Show = {
+        param($st, [string]$Page)
+        $hostPanel = $st.Host
+        $hostPanel.Children.Clear()
+        foreach ($k in $st.Buttons.Keys) {
+            $b = $st.Buttons[$k]
+            if ($k -eq $Page) { $b.Style = $st.Window.FindResource('Primary') } else { $b.ClearValue([Windows.FrameworkElement]::StyleProperty) }
+        }
+        $title = New-Object Windows.Controls.TextBlock
+        $title.Text = $Page; $title.FontSize = 22; $title.FontWeight = 'SemiBold'; $title.Margin = '0,0,0,4'
+        [void]$hostPanel.Children.Add($title)
+        foreach ($line in $st.Pages[$Page]) {
+            if (-not $line.Trim()) { continue }
+            $tb = New-Object Windows.Controls.TextBlock
+            $tb.TextWrapping = 'Wrap'; $tb.LineHeight = 22
+            if ($line -match '^## (.+)$') {
+                $tb.Text = $Matches[1]; $tb.FontWeight = 'SemiBold'; $tb.FontSize = 16; $tb.Foreground = Get-Brush 'AccentText'; $tb.Margin = '0,16,0,6'
+                [void]$hostPanel.Children.Add($tb); continue
+            }
+            $mark = ''
+            if ($line -match '^(\d+)\. (.+)$') { $mark = "$($Matches[1])."; $line = $Matches[2] }
+            elseif ($line -match '^- (.+)$') { $mark = [string][char]0x2022; $line = $Matches[1] }
+            if ($mark) {
+                $row = New-Object Windows.Controls.DockPanel
+                $row.Margin = '6,2,0,4'
+                $m = New-Object Windows.Controls.TextBlock
+                $m.Text = $mark; $m.Width = 26; $m.Foreground = Get-Brush 'AccentText'; $m.FontWeight = 'SemiBold'; $m.LineHeight = 22
+                [Windows.Controls.DockPanel]::SetDock($m, 'Left')
+                $tb.Text = $line
+                [void]$row.Children.Add($m); [void]$row.Children.Add($tb)
+                [void]$hostPanel.Children.Add($row); continue
+            }
+            $tb.Text = $line; $tb.Margin = '0,0,0,6'
+            [void]$hostPanel.Children.Add($tb)
+        }
+        $st.Scroll.ScrollToTop()
+    }
+    foreach ($p in $pages.Keys) {
+        $b = New-Object Windows.Controls.Button
+        $b.Content = $p; $b.Margin = '0,0,8,8'; $b.MinWidth = 90; $b.Tag = @{ St = $state; Page = $p }
+        $b.Add_Click({ & $this.Tag.St.Show $this.Tag.St $this.Tag.Page })
+        $state.Buttons[$p] = $b
+        [void]$state.Tabs.Children.Add($b)
+    }
+    if (-not $pages.Contains($Topic)) { $Topic = @($pages.Keys)[0] }
+    & $state.Show $state $Topic
+    $w.FindName('HelpClose').Add_Click({ [Windows.Window]::GetWindow($this).Close() })
     [void]$w.ShowDialog()
 }
 
